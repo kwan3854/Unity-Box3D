@@ -1,0 +1,11 @@
+{
+  "name": "Box3D.Tests.EditMode",
+  "rootNamespace": "Box3D.Tests",
+  "references": ["Box3D.Runtime", "Box3D.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "allowUnsafeCode": true,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

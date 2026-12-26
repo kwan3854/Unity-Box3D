@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "com.kwanjoong.box3d": "file:../../Packages/com.kwanjoong.box3d",
+    "com.unity.test-framework": "1.4.6"
+  },
+  "testables": ["com.kwanjoong.box3d"]
+}

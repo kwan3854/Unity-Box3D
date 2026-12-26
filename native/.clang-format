@@ -1,0 +1,10 @@
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 115
+PointerAlignment: Left
+IndentCaseLabels: true
+IndentExternBlock: NoIndent
+InsertBraces: true
+SeparateDefinitionBlocks: Always
+AllowShortFunctionsOnASingleLine: InlineOnly
+SortIncludes: Never

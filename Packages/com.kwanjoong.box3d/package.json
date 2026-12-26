@@ -1,0 +1,25 @@
+{
+  "name": "com.kwanjoong.box3d",
+  "version": "0.1.0",
+  "displayName": "Unity-Box3D",
+  "description": "Native Box3D physics for Unity with a blittable C ABI, batched state and contact reads, and desktop plug-ins.",
+  "unity": "6000.0",
+  "license": "MIT",
+  "author": {
+    "name": "Kwanjoong Lee",
+    "url": "https://github.com/kwan3854"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kwan3854/Unity-Box3D.git",
+    "directory": "Packages/com.kwanjoong.box3d"
+  },
+  "documentationUrl": "https://github.com/kwan3854/Unity-Box3D",
+  "keywords": [
+    "box3d",
+    "physics",
+    "rigid body",
+    "native",
+    "openupm"
+  ]
+}

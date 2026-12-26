@@ -1,0 +1,5 @@
+{
+  "name": "Box3D.Runtime",
+  "rootNamespace": "Box3D",
+  "allowUnsafeCode": true
+}
