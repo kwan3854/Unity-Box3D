@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="168" viewBox="0 0 880 168" role="img" aria-label="BOX3D — Native C17 physics bridge for Unity">
+  <title>BOX3D — Native C17 physics bridge for Unity</title>
+  <style>
+    text{font-family:"Helvetica Neue",Arial,sans-serif}
+    .mono{font-family:Menlo,Consolas,"Liberation Mono",monospace;font-variant-numeric:tabular-nums}
+    .ink{fill:#f3f4f6}.secondary{fill:#9ca3af}.accent{fill:#ff5c39}.frame{fill:none;stroke:#f3f4f6}.signal{fill:none;stroke:#ff5c39}.rule{fill:none;stroke:#9ca3af}.axis{fill:#ff5c39;stroke:#ff5c39}
+  </style>
+  <path class="frame" stroke-width="10" d="M105 35.5 64 12 8 44V108L64 140 120 108V61M8 44 64 76V140"/>
+  <path class="axis" stroke-width="2" d="M78 72.5 120.4 47.6 124.1 54.3 141.5 31.5 112.6 33.9 116.4 40.6 74 65.5Z"/>
+  <g class="ink" fill-rule="evenodd" transform="translate(181 31)">
+    <path d="M0 0H30C46 0 54 7 54 18Q54 29 45 33Q57 37 57 49C57 62 47 70 30 70H0ZM15 13V28H29Q39 28 39 20.5T29 13ZM15 41V57H31Q41 57 41 49T31 41Z"/>
+    <path d="M103 -1A36 36 0 1 0 103 71A36 36 0 1 0 103 -1ZM103 13A21 22 0 1 1 103 57A21 22 0 1 1 103 13Z"/>
+    <path d="M145 0H163L178 23 193 0H211L187 34 212 70H194L178 46 162 70H144L169 34Z"/>
+    <path d="M220 0H271V12L253 29C265 30 274 37 274 49C274 62 263 71 246 71Q228 71 217 58L227 48Q235 58 246 58C254 58 259 54 259 49C259 43 254 40 245 40H237V30L254 13H220Z"/>
+    <path d="M287 0H314C336 0 351 14 351 35S336 70 314 70H287ZM302 14V56H314C327 56 336 48 336 35S327 14 314 14Z"/>
+  </g>
+  <text x="182" y="128" class="ink mono" font-size="13.5" font-weight="700" text-anchor="start" letter-spacing="1.65">NATIVE C17 PHYSICS BRIDGE FOR UNITY</text>
+  <text x="874" y="74" class="secondary mono" font-size="13" font-weight="400" text-anchor="end" letter-spacing="0">macOS  /  Linux  /  Windows</text>
+  <text x="874" y="97" class="secondary mono" font-size="13" font-weight="400" text-anchor="end" letter-spacing="0">arm64  /  x86_64</text>
+  <path class="rule" stroke-width="1" d="M5 161.5H875M5 157V166M222.5 159V164M440 157V166M657.5 159V164"/>
+  <path class="signal" stroke-width="3" d="M875 156V167"/>
+</svg>

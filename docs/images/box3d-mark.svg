@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Box3D">
+  <title>Box3D</title>
+  <style>
+    text{font-family:"Helvetica Neue",Arial,sans-serif}
+    .mono{font-family:Menlo,Consolas,"Liberation Mono",monospace;font-variant-numeric:tabular-nums}
+    .ink{fill:#111827}.secondary{fill:#4b5563}.accent{fill:#c42e15}.frame{fill:none;stroke:#111827}.signal{fill:none;stroke:#c42e15}.rule{fill:none;stroke:#4b5563}.axis{fill:#c82e15;stroke:#c42e15}@media(prefers-color-scheme:dark){.ink{fill:#f3f4f6}.secondary{fill:#9ca3af}.accent{fill:#ff5c39}.frame{fill:none;stroke:#f3f4f6}.signal{fill:none;stroke:#ff5c39}.rule{fill:none;stroke:#9ca3af}.axis{fill:#ff5c39;stroke:#ff5c39}}
+  </style>
+  <g transform="translate(9 3) scale(1.64)">
+  <path class="frame" stroke-width="10" d="M105 35.5 64 12 8 44V108L64 140 120 108V61M8 44 64 76V140"/>
+  <path class="axis" stroke-width="2" d="M78 72.5 120.4 47.6 124.1 54.3 141.5 31.5 112.6 33.9 116.4 40.6 74 65.5Z"/>
+  </g>
+</svg>

@@ -1,35 +1,173 @@
-# Unity-Box3D
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/box3d-header-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/box3d-header-light.svg" />
+  <img src="docs/images/box3d-header-light.svg" alt="BOX3D — Native C17 physics bridge for Unity" width="100%" />
+</picture>
 
-MIT-licensed C17 bridge and low-level Unity bindings for the pinned [Box3D](https://github.com/erincatto/box3d) engine. The package targets Unity 6 and later on desktop. The native library links Box3D statically. No other physics wrapper is required.
+<p>
+  <a href="docs/OPENUPM_RELEASE.md"><img src="docs/images/badge-openupm.svg" alt="OpenUPM" /></a>
+  <a href="https://github.com/kwan3854/Unity-Box3D/releases"><img src="docs/images/badge-release.svg" alt="GitHub Release" /></a>
+  <a href="LICENSE"><img src="docs/images/badge-license.svg" alt="MIT" /></a>
+  <a href="Packages/com.kwanjoong.box3d/Tests/EditMode/NativeTests.cs"><img src="docs/images/badge-unity.svg" alt="Unity 6+ | 7 CoreCLR Verified" /></a>
+  <a href="https://github.com/erincatto/box3d/tree/804557eb957ae77454c33f09b34a23bd4ffb0708"><img src="docs/images/badge-submodule.svg" alt="C17 Submodule" /></a>
+</p>
 
-## Build and verify
+**English** · [한국어](README-KR.md)　 [Install](#install) · [Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Architecture](docs/ARCHITECTURE.md)
 
-Use CMake 3.22+, a C17/C++17 toolchain and Bash (Git Bash with Visual Studio 2022 on Windows). On macOS the build uses Xcode and makes a universal binary when the Intel target is available.
+**Unity-Box3D** brings [Erin Catto’s Box3D](https://github.com/erincatto/box3d) to desktop Unity. Create an independent physics world, advance it on your own clock and read every moving or sleeping body into a reusable C# buffer.
+
+## Why build our own bridge?
+
+Read the poses of 512 boxes one at a time and you pay for 512 native calls every tick. We wanted to step the whole stack and get every pose back in a single call.
+
+We pin [the upstream C17 source](https://github.com/erincatto/box3d/tree/804557eb957ae77454c33f09b34a23bd4ffb0708) as a Git submodule and link it directly into `libbox3d_unity`. That lets us choose when to upgrade the solver, keep the Unity API independent of third-party wrappers and handle three sharp edges in the alpha.
+
+- **Spherical joints** can produce a NaN at a 180° swing. The bridge suspends the twist limit until the joint axes recover.
+- **Sleeping bodies** switch between dynamic and kinematic through the disabled-body path of `SetType`. Reapply velocity or a target after switching.
+- **Cylinders** use a 12-sided hull built at unit scale. Scaling it afterwards preserves thin faces.
+
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/arch-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/arch-light.svg" />
+  <img src="docs/images/arch-light.svg" alt="Unity on Mono, IL2CPP or CoreCLR sends one step and state read through a C17 shim to the pinned multithreaded Box3D solver." width="100%" />
+</picture>
+
+`b3u_world_step_and_read_states` advances the world, records contacts and returns all non-static body states in **one P/Invoke**. Read contact events in a separate batch with a cursor per consumer. Sound and damage can both process the same impact without taking events away from each other.
+
+See [the architecture guide](docs/ARCHITECTURE.md) for coordinates, handle lifetimes, capacities, breakable joints, rays and sweeps.
+
+## Install
+
+Use **Unity 6 (6000.0+)** on macOS arm64 or x86_64, Linux x86_64 or Windows x64. The package passed EditMode tests on **6000.3.30f1** and **7000.0.0b2 with CoreCLR**.
+
+**With desktop binaries** · From [GitHub Releases](https://github.com/kwan3854/Unity-Box3D/releases), download `com.kwanjoong.box3d-0.1.0.tgz` once published. In Package Manager choose **Install package from tarball**. Before the first release, [build the plug-in from source](CONTRIBUTING.md#build-a-local-plug-in) and install the local `Packages/com.kwanjoong.box3d/package.json` from disk.
+
+**OpenUPM** · Once the [registry lists the package](https://openupm.com/packages/com.kwanjoong.box3d/), run this from the Unity project root.
 
 ```sh
-git submodule update --init --recursive
-scripts/build-native.sh
-ctest --test-dir build/macOS -C Release --output-on-failure
-build/macOS/box3d_unity_bench
-unity test unity-test-project --mode EditMode
+openupm add com.kwanjoong.box3d
 ```
 
-For Linux use `build/Linux`. For Windows use `build/Windows` and `build/Windows/Release/box3d_unity_bench.exe`. Stage the native plug-in **before** opening the local host in Unity 6000.3.30f1. The host references `Packages/com.kwanjoong.box3d` by relative path. Generated native binaries stay out of Git. The Linux and Windows importer files are staged from `scripts/plugin-meta` with their binaries to avoid orphan assets on the Mac host.
+**UPM Git URL** · For projects that supply their own matching native plug-ins, select **Install package from git URL** and pin the source to the release tag.
 
-The CI matrix builds, tests and benchmarks the same sources on each desktop OS. A matching `v<package version>` tag runs that matrix and assembles all three binaries and importer files into a GitHub Release tarball. Install the downloaded tarball through Unity Package Manager. An OpenUPM listing is separate from release publication.
+```text
+https://github.com/kwan3854/Unity-Box3D.git?path=/Packages/com.kwanjoong.box3d#v0.1.0
+```
 
-## ABI v1
+Git omits the compiled libraries. A Git install alone cannot load the solver. The [release guide](docs/OPENUPM_RELEASE.md) explains how OpenUPM gets the same binaries as the tarball.
 
-[box3d_unity.h](native/bridge/include/box3d_unity.h) and [Native.cs](Packages/com.kwanjoong.box3d/Runtime/Native.cs) define the C and C# layouts. All entry points use cdecl. A world has a 32-bit ID. Bodies and joints have 64-bit generational handles checked against a live slot before access. Zero signals a failed create, invalid operation or empty read. Use one owning thread for API calls. Box3D runs its own workers when requested.
+## Quickstart
 
-- Create the world with explicit gravity. Use one worker and fixed inputs for repeatable stepping. Values from 2 to 32 enable Box3D's built-in pool. Configure capacities up front. Defaults are 1,024 bodies, 256 joints, 4,096 concurrent shape pairs and 8,192 contact events. Creation fails on exhausted body or joint slots.
-- Add one or more shapes per body. Set layer and mask bits explicitly, for example `1` and `ulong.MaxValue`. Use positive density for mass. The cylinder is a centered 12-sided unit hull scaled to the requested radius and half-height. A capsule's half-height is half the distance between cap centers. Meshes are static. Vertex and index buffers can be released immediately after adding a shape.
-- Step with `dt` from 1 µs to 1 s and 1–128 substeps. Pin a reusable array or span and call `b3u_world_step_and_read_states` to step and receive all non-static bodies in one transition. Supply a non-empty buffer large enough for the world. Reads include sleeping bodies, in slot order. Output is truncated at capacity. The bridge allocates no memory during stepping, readback or casts. The upstream solver may grow its own storage as contacts and islands change.
-- Each contact reader starts with a zero cursor. Each event summarizes one shape pair. The point and normal come from the strongest point, speeds use pre-step velocities at that point, and impulse sums the normal impulses across the pair. Sensors have no contact manifold. Ended retains the last point, normal and tags. An overrun advances the cursor to the oldest retained event. Monitor `dropped_pairs` for pair-table saturation.
-- Positive joint thresholds break on force or torque magnitude after a step. Read the broken-handle FIFO once per consumer group. Its capacity equals the joint limit, and overflow discards the oldest entry and increments `dropped_breaks`. Destroying a body invalidates its attached joints without reporting overloads. Destroy the world to free remaining bodies, joints, mesh data and workers.
+Attach `DropBox.cs` to a unit Cube in a new scene. Leave off Unity’s `Rigidbody`. The script creates a Box3D floor at `y = 0` and drops the cube from three metres. Its centre should settle near `y = 0.5`. If you use an assembly definition, reference `Box3D.Runtime`.
 
-## Coordinates and alpha guards
+```csharp
+using Box3D;
+using UnityEngine;
 
-Unity callers use +X right, +Y up, +Z forward, metres and radians. Box3D uses right-handed cross products and has no fixed up axis. The bridge keeps Y up and reflects Z. Positions, linear velocities, forces, impulses and normals map to `(x,y,-z)`. Angular velocities and torques map to `(-x,-y,z)`. XYZW quaternions map to `(-x,-y,z,w)`. Mesh winding reverses once. Local joint frames follow the same mapping. Prismatic motion and wheel translation use frame X. Revolute, wheel spin and spherical twist use frame Z.
+public sealed class DropBox : MonoBehaviour
+{
+    Box3DWorld world;
+    Box3DTransformSync sync;
 
-For dynamic/kinematic changes the helper wakes, disables, changes type, re-enables and wakes the body. This uses Box3D's disabled-body path, resets velocities and rebuilds contact proxies. Reapply velocity or a kinematic target after switching. Static bodies cannot switch. Near a 180° swing the spherical solver divides by `z²+w²` of the relative joint quaternion. The bridge temporarily disables the twist limit when that denominator is at most `1e-6`, then restores it. Invalid post-step states recover the last pose with zero velocities and increment `sanitized_bodies`.
+    void OnEnable()
+    {
+        Box3DResult<Box3DWorld> result = Box3DWorld.Create(
+            new Box3DWorldDesc { BodyCapacity = 2 });
+
+        if (!result.TryGetValue(out world))
+        {
+            Debug.LogError(result.Error);
+            enabled = false;
+            return;
+        }
+
+        sync = new Box3DTransformSync(world);
+        var floor = world.CreateBody(Box3DBodyDesc.Static(Vector3.down * 0.5f));
+        var cube = world.CreateBody(Box3DBodyDesc.Dynamic(Vector3.up * 3f));
+
+        if (!floor.TryGetValue(out var ground) || !cube.TryGetValue(out var body) ||
+            world.AddBox(ground, new Vector3(5f, 0.5f, 5f)).IsError ||
+            world.AddBox(body, Vector3.one * 0.5f).IsError ||
+            sync.Bind(body, transform).IsError)
+        {
+            Debug.LogError("Box3D scene setup failed.");
+            enabled = false;
+        }
+    }
+
+    void FixedUpdate()
+    {
+        sync.Capture(world.StepAndReadStates(Time.fixedDeltaTime));
+        sync.Apply();
+    }
+
+    void OnDisable()
+    {
+        world?.Dispose();
+        world = null;
+        sync = null;
+    }
+}
+```
+
+`AddBox` takes **half-extents**. The world and `Box3DTransformSync` allocate their buffers in `OnEnable`. After warm-up, `FixedUpdate` reuses them with **no per-tick managed allocations**. To add bodies, increase `BodyCapacity` and bind each moving transform once. The step still takes one Box3D P/Invoke.
+
+For Inspector setup, put `Box3DWorldRunner` on a parent and `Box3DBodyAuthoring` on its children. The runner steps its own world. Use one owner per simulation.
+
+## Benchmarks
+
+[The native benchmark](native/tests/bench.cpp) times one `b3u_world_step` on an Apple M4 Max. It includes contact collection and excludes the C# call, state readback and rendering. Bars show the median. Lower is faster.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-step-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/bench-step-light.svg" />
+  <img src="docs/images/bench-step-light.svg" alt="Median, p95 and p99 step times with one and four workers for 64, 160 and 512 awake boxes. A text table follows." width="100%" />
+</picture>
+
+<!-- benchmarks:start -->
+
+One worker had the lower median at 64 and 160 bodies. At 512, four workers cut the median by **25.4%**, from **474.458 µs to 353.750 µs**.
+
+<details>
+<summary>All measurements in µs</summary>
+
+[b45377b](https://github.com/kwan3854/Unity-Box3D/commit/b45377b6f1cc86120439b2714eeca3050d522aeb) · Apple M4 Max · AppleClang 17 Release · 60 Hz · 4 substeps · 120 warm-up steps · 600 samples
+
+| Bodies | Workers | p50 | p95 | p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 1 | 47.375 | 52.833 | 58.750 |
+| 64 | 4 | 69.375 | 99.292 | 117.667 |
+| 160 | 1 | 128.541 | 153.709 | 163.875 |
+| 160 | 4 | 162.459 | 198.750 | 233.250 |
+| 512 | 1 | 474.458 | 531.750 | 554.916 |
+| 512 | 4 | 353.750 | 413.000 | 435.417 |
+
+</details>
+
+### Determinism
+
+The [T1 replay](native/tests/tests.cpp) uses 100 boxes, four welded planks and three explosions. The x86_64 run used Rosetta. [Desktop CI](https://github.com/kwan3854/Unity-Box3D/actions/runs/51995503421) also printed the same final digest on macOS, Linux and Windows.
+
+| Architecture | Workers | Steps | Final FNV-1a-64 |
+| --- | ---: | ---: | --- |
+| arm64 | 1 | 600 | `80e4316b5470c9a6` |
+| x86_64 | 1 | 600 | `80e4316b5470c9a6` |
+
+Each run compared two worlds at every step. All **62,400 pairs** of body records matched byte for byte in pose, linear velocity and angular velocity. The final hash covers 104 records of 52 bytes each, excluding handles and awake flags.
+
+### Memory checks
+
+**Managed allocations over 120 warmed calls**
+
+- Unity 6 (6000.3.30f1) · **0 B**
+- Unity 7 (7000.0.0b2 CoreCLR) · **0 B**
+
+ASan reported 0 errors and UBSan reported 0 in the native suite. macOS `leaks` reported **0 B** leaked.
+
+<!-- benchmarks:end -->
+
+The [allocation test](https://github.com/kwan3854/Unity-Box3D/blob/b45377b6f1cc86120439b2714eeca3050d522aeb/Packages/com.kwanjoong.box3d/Tests/EditMode/NativeTests.cs) measures managed bytes on the calling thread during combined step and read calls for one kinematic body. Box3D can still grow its native storage as the scene changes.
+
+[Measurement data](docs/benchmarks.json) · [Reproduce the checks](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Box3D notices](Packages/com.kwanjoong.box3d/Third-Party%20Notices.txt)

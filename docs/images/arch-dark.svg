@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="269" viewBox="0 0 880 269" role="img" aria-label="Unity → C17 shim → Box3D Soft Step → Unity body states">
+  <title>Unity → C17 shim → Box3D Soft Step → Unity body states</title>
+  <style>
+    text{font-family:"Helvetica Neue",Arial,sans-serif}
+    .mono{font-family:Menlo,Consolas,"Liberation Mono",monospace;font-variant-numeric:tabular-nums}
+    .ink{fill:#f3f4f6}.secondary{fill:#9ca3af}.accent{fill:#ff5c39}.frame{fill:none;stroke:#f3f4f6}.signal{fill:none;stroke:#ff5c39}.rule{fill:none;stroke:#9ca3af}.axis{fill:#ff5c39;stroke:#ff5c39}
+  </style>
+  <path class="frame" stroke-width="1.5" d="M6 10.5H266M311 10.5H571M616 10.5H874"/>
+  <path class="signal" stroke-width="3" d="M311 10.5H571"/>
+  <path class="frame" stroke-width="2.4" d="M7 63H42V87H7ZM13 57V51H49V80H46M20 46V40H56V72H54"/>
+  <path class="signal" stroke-width="3" d="M16 75H33"/>
+  <path class="frame" stroke-width="2.6" d="M312 43H331V85H312M363 43H344V85H363"/>
+  <path class="signal" stroke-width="3" d="M309 64H366L358 56M366 64L358 72"/>
+  <path class="frame" stroke-width="2.5" d="M617 64H626L639 43H663L676 64H685M626 64L639 85H663L676 64"/>
+  <path class="signal" stroke-width="3" d="M632 64H670"/>
+  <path class="frame" stroke-width="2" d="M78 64H284L275 55M284 64L275 73M388 64H589L580 55M589 64L580 73"/>
+  <text x="7" y="115" class="secondary mono" font-size="13" font-weight="700" text-anchor="start" letter-spacing="0">01   UNITY CONTROL PLANE</text>
+  <text x="312" y="115" class="accent mono" font-size="13" font-weight="700" text-anchor="start" letter-spacing="0">02   BATCHED C17 SHIM</text>
+  <text x="617" y="115" class="secondary mono" font-size="13" font-weight="700" text-anchor="start" letter-spacing="0">03   PINNED SUBMODULE</text>
+  <text x="6" y="145" class="ink" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">Unity</text>
+  <text x="311" y="145" class="ink" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">libbox3d_unity</text>
+  <text x="616" y="145" class="ink" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">erincatto/box3d</text>
+  <text x="7" y="170" class="ink" font-size="15" font-weight="400" text-anchor="start" letter-spacing="0">Mono  /  IL2CPP  /  CoreCLR</text>
+  <text x="312" y="170" class="ink" font-size="15" font-weight="400" text-anchor="start" letter-spacing="0">Step + read in one P/Invoke</text>
+  <text x="617" y="170" class="ink" font-size="15" font-weight="400" text-anchor="start" letter-spacing="0">Multithreaded Soft Step solver</text>
+  <text x="7" y="192" class="secondary" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">Fixed timestep, reusable buffer</text>
+  <text x="312" y="192" class="secondary" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">Handles, guards, contact ring</text>
+  <text x="617" y="192" class="secondary mono" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">Upstream @ 804557eb95</text>
+  <path class="signal" stroke-width="2" d="M685 64H874V231H8L17 222M8 231L17 240"/>
+  <text x="439" y="257" class="ink" font-size="14" font-weight="400" text-anchor="middle" letter-spacing="0">Body states return in the same call. Contact readers use separate cursors.</text>
+</svg>

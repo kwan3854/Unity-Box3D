@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="392" viewBox="0 0 880 392" role="img" aria-label="Native step time in microseconds. Bars show p50. Lower is faster.">
+  <title>Native step time in microseconds. Bars show p50. Lower is faster.</title>
+  <style>
+    text{font-family:"Helvetica Neue",Arial,sans-serif}
+    .mono{font-family:Menlo,Consolas,"Liberation Mono",monospace;font-variant-numeric:tabular-nums}
+    .ink{fill:#f3f4f6}.secondary{fill:#9ca3af}.accent{fill:#ff5c39}.frame{fill:none;stroke:#f3f4f6}.signal{fill:none;stroke:#ff5c39}.rule{fill:none;stroke:#9ca3af}.axis{fill:#ff5c39;stroke:#ff5c39}
+  </style>
+  <text x="6" y="28" class="ink" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">Native step time</text>
+  <text x="874" y="26" class="secondary mono" font-size="14" font-weight="400" text-anchor="end" letter-spacing="0">Apple M4 Max   /   AppleClang 17 Release</text>
+  <text x="7" y="54" class="secondary" font-size="14" font-weight="400" text-anchor="start" letter-spacing="0">60 Hz   ·   4 substeps   ·   sleep off   ·   120 warm-up steps   ·   600 timed steps per row</text>
+  <path class="frame" stroke-width="1.5" d="M6 73.5H874"/>
+  <text x="7" y="98" class="secondary mono" font-size="13" font-weight="700" text-anchor="start" letter-spacing="0">BODIES</text>
+  <text x="122" y="98" class="secondary mono" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="0">WORKERS</text>
+  <text x="182" y="98" class="secondary mono" font-size="13" font-weight="700" text-anchor="start" letter-spacing="0">MEDIAN  /  µs</text>
+  <text x="652" y="98" class="secondary mono" font-size="13" font-weight="700" text-anchor="end" letter-spacing="0">p50  /  µs</text>
+  <text x="763" y="98" class="secondary mono" font-size="13" font-weight="700" text-anchor="end" letter-spacing="0">p95  /  µs</text>
+  <text x="874" y="98" class="secondary mono" font-size="13" font-weight="700" text-anchor="end" letter-spacing="0">p99  /  µs</text>
+  <text x="7" y="153" class="ink" font-size="21" font-weight="700" text-anchor="start" letter-spacing="0">64</text>
+  <text x="122" y="134" class="ink mono" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">1</text>
+  <rect x="182" y="122" width="33.352" height="14" class="ink"/>
+  <text x="652" y="134" class="ink mono" font-size="15.5" font-weight="700" text-anchor="end" letter-spacing="0">47.375</text>
+  <text x="763" y="134" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">52.833</text>
+  <text x="874" y="134" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">58.750</text>
+  <text x="122" y="168" class="accent mono" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">4</text>
+  <rect x="182" y="156" width="48.840" height="14" class="accent"/>
+  <text x="652" y="168" class="accent mono" font-size="15.5" font-weight="700" text-anchor="end" letter-spacing="0">69.375</text>
+  <text x="763" y="168" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">99.292</text>
+  <text x="874" y="168" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">117.667</text>
+  <path class="rule" stroke-width="1" d="M6 188.5H874"/>
+  <text x="7" y="238" class="ink" font-size="21" font-weight="700" text-anchor="start" letter-spacing="0">160</text>
+  <text x="122" y="219" class="ink mono" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">1</text>
+  <rect x="182" y="207" width="90.493" height="14" class="ink"/>
+  <text x="652" y="219" class="ink mono" font-size="15.5" font-weight="700" text-anchor="end" letter-spacing="0">128.541</text>
+  <text x="763" y="219" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">153.709</text>
+  <text x="874" y="219" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">163.875</text>
+  <text x="122" y="253" class="accent mono" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">4</text>
+  <rect x="182" y="241" width="114.371" height="14" class="accent"/>
+  <text x="652" y="253" class="accent mono" font-size="15.5" font-weight="700" text-anchor="end" letter-spacing="0">162.459</text>
+  <text x="763" y="253" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">198.750</text>
+  <text x="874" y="253" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">233.250</text>
+  <path class="rule" stroke-width="1" d="M6 273.5H874"/>
+  <text x="7" y="323" class="ink" font-size="21" font-weight="700" text-anchor="start" letter-spacing="0">512</text>
+  <text x="122" y="304" class="ink mono" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">1</text>
+  <rect x="182" y="292" width="334.018" height="14" class="ink"/>
+  <text x="652" y="304" class="ink mono" font-size="15.5" font-weight="700" text-anchor="end" letter-spacing="0">474.458</text>
+  <text x="763" y="304" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">531.750</text>
+  <text x="874" y="304" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">554.916</text>
+  <text x="122" y="338" class="accent mono" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">4</text>
+  <rect x="182" y="326" width="249.040" height="14" class="accent"/>
+  <text x="652" y="338" class="accent mono" font-size="15.5" font-weight="700" text-anchor="end" letter-spacing="0">353.750</text>
+  <text x="763" y="338" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">413.000</text>
+  <text x="874" y="338" class="ink mono" font-size="15.5" font-weight="400" text-anchor="end" letter-spacing="0">435.417</text>
+  <path class="rule" stroke-width="1" d="M182 358.5H534"/>
+  <path class="rule" stroke-width="1" d="M182 355V362"/>
+  <text x="182.0" y="380" class="secondary mono" font-size="12.5" font-weight="400" text-anchor="middle" letter-spacing="0">0</text>
+  <path class="rule" stroke-width="1" d="M252.4 355V362"/>
+  <text x="252.4" y="380" class="secondary mono" font-size="12.5" font-weight="400" text-anchor="middle" letter-spacing="0">100</text>
+  <path class="rule" stroke-width="1" d="M322.8 355V362"/>
+  <text x="322.8" y="380" class="secondary mono" font-size="12.5" font-weight="400" text-anchor="middle" letter-spacing="0">200</text>
+  <path class="rule" stroke-width="1" d="M393.2 355V362"/>
+  <text x="393.2" y="380" class="secondary mono" font-size="12.5" font-weight="400" text-anchor="middle" letter-spacing="0">300</text>
+  <path class="rule" stroke-width="1" d="M463.6 355V362"/>
+  <text x="463.6" y="380" class="secondary mono" font-size="12.5" font-weight="400" text-anchor="middle" letter-spacing="0">400</text>
+  <path class="rule" stroke-width="1" d="M534 355V362"/>
+  <text x="534.0" y="380" class="secondary mono" font-size="12.5" font-weight="400" text-anchor="middle" letter-spacing="0">500</text>
+</svg>

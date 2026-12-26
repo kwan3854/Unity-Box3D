@@ -1,0 +1,43 @@
+{
+  "revision": "b45377b6f1cc86120439b2714eeca3050d522aeb",
+  "box3d": "804557eb957ae77454c33f09b34a23bd4ffb0708",
+  "hardware": "Apple M4 Max",
+  "build": "AppleClang 17 Release",
+  "step": {
+    "hz": 60,
+    "substeps": 4,
+    "sleep": false,
+    "warmup": 120,
+    "samples": 600,
+    "results": [
+      {"bodies": 64,  "workers": 1, "p50_us": 47.375,  "p95_us": 52.833,  "p99_us": 58.750},
+      {"bodies": 64,  "workers": 4, "p50_us": 69.375,  "p95_us": 99.292,  "p99_us": 117.667},
+      {"bodies": 160, "workers": 1, "p50_us": 128.541, "p95_us": 153.709, "p99_us": 163.875},
+      {"bodies": 160, "workers": 4, "p50_us": 162.459, "p95_us": 198.750, "p99_us": 233.250},
+      {"bodies": 512, "workers": 1, "p50_us": 474.458, "p95_us": 531.750, "p99_us": 554.916},
+      {"bodies": 512, "workers": 4, "p50_us": 353.750, "p95_us": 413.000, "p99_us": 435.417}
+    ]
+  },
+  "determinism": {
+    "workers": 1,
+    "steps": 600,
+    "bodies": 104,
+    "bytes_per_body": 52,
+    "fnv1a64": {
+      "arm64": "80e4316b5470c9a6",
+      "x86_64": "80e4316b5470c9a6"
+    }
+  },
+  "managed": {
+    "warmed_calls": 120,
+    "allocated_bytes": {
+      "Unity 6 (6000.3.30f1)": 0,
+      "Unity 7 (7000.0.0b2 CoreCLR)": 0
+    }
+  },
+  "native": {
+    "asan_errors": 0,
+    "ubsan_errors": 0,
+    "leaked_bytes": 0
+  }
+}
