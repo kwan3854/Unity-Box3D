@@ -21,5 +21,12 @@
     "rigid body",
     "native",
     "openupm"
+  ],
+  "samples": [
+    {
+      "displayName": "Physics Sandbox",
+      "description": "Barrels, a breakable welded bridge, sweeps, impact sounds and a byte-identical twin simulation.",
+      "path": "Samples~/PhysicsSandbox"
+    }
   ]
 }

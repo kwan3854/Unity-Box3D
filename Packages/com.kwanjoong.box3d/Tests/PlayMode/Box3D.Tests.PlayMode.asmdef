@@ -1,0 +1,9 @@
+{
+  "name": "Box3D.Tests.PlayMode",
+  "rootNamespace": "Box3D.Tests",
+  "references": ["Box3D.Runtime", "UnityEngine.TestRunner"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

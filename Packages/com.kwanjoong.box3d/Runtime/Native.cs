@@ -3,16 +3,14 @@ using UnityEngine;
 
 namespace Box3D
 {
-    /// <summary>Low-level C ABI v1. Pin caller-owned arrays only for the duration of each call.</summary>
+    /// <summary>
+    /// Raw C ABI v1, for code that manages its own buffers. Pin caller-owned arrays only for the duration of each call.
+    /// <see cref="Box3DWorld"/> wraps all of it.
+    /// </summary>
     public static unsafe class Native
     {
         public const string Library = "box3d_unity";
         public const uint AbiVersion = 1;
-
-        public enum BodyType { Static, Kinematic, Dynamic }
-        public enum ShapeType { Box, Sphere, Capsule, Hull, Cylinder, Mesh }
-        public enum JointType { Weld, Distance, Revolute, Prismatic, Spherical, Wheel }
-        public enum ContactPhase { Began, Stays, Ended }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct WorldDesc
@@ -22,27 +20,11 @@ namespace Box3D
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        public struct WorldStats
-        {
-            public ulong Steps, SanitizedBodies, GuardedTwists, DroppedPairs, DroppedBreaks, EventsWritten;
-            public int Bodies, AwakeBodies, Shapes, Joints, TouchingPairs, WorkerCount;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
         public struct BodyDesc
         {
             public Pose Pose;
-            public BodyType Type;
+            public Box3DBodyType Type;
             public int Bullet;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct BodyState
-        {
-            public ulong Handle;
-            public Pose Pose;
-            public Vector3 LinearVelocity, AngularVelocity;
-            public int Awake;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -52,7 +34,7 @@ namespace Box3D
             public Pose LocalPose;
             public Vector3 HalfExtents;
             public float Radius, HalfHeight, Friction, Restitution, Density;
-            public ShapeType Type;
+            public Box3DShapeType Type;
             public ushort MaterialTag, Sensor;
             public int VertexCount, IndexCount;
             public Vector3* Vertices;
@@ -65,34 +47,8 @@ namespace Box3D
             public ulong BodyA, BodyB;
             public Pose FrameA, FrameB;
             public float MaxForce, MaxTorque, Length, TwistMin, TwistMax;
-            public JointType Type;
+            public Box3DJointType Type;
             public int LimitTwist, CollideConnected;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct JointLoad
-        {
-            public Vector3 Force, Torque;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct ContactEvent
-        {
-            public ulong BodyA, BodyB, Step;
-            public Vector3 Point, Normal;
-            public float NormalSpeed, SlipSpeed, Impulse;
-            public ushort MaterialTagA, MaterialTagB;
-            public ContactPhase Phase;
-            public int Sensor;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct Hit
-        {
-            public ulong Body;
-            public Vector3 Point, Normal;
-            public float Fraction;
-            public ushort MaterialTag, Sensor;
         }
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -111,7 +67,7 @@ namespace Box3D
         public static extern int b3u_world_set_gravity(uint world, Vector3 gravity);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int b3u_world_get_stats(uint world, out WorldStats stats);
+        public static extern int b3u_world_get_stats(uint world, out B3uWorldStats stats);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int b3u_world_explode(uint world, Vector3 position, float radius, float impulsePerArea);
@@ -120,14 +76,14 @@ namespace Box3D
         public static extern int b3u_world_step(uint world, float dt, int substeps);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int b3u_world_read_states(uint world, BodyState* states, int capacity);
+        public static extern int b3u_world_read_states(uint world, B3uBodyState* states, int capacity);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int b3u_world_step_and_read_states(uint world, float dt, int substeps,
-            BodyState* states, int capacity);
+            B3uBodyState* states, int capacity);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int b3u_world_read_contacts(uint world, ref ulong cursor, ContactEvent* events, int capacity);
+        public static extern int b3u_world_read_contacts(uint world, ref ulong cursor, B3uContactEvent* events, int capacity);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int b3u_world_read_broken_joints(uint world, ulong* handles, int capacity);
@@ -169,7 +125,7 @@ namespace Box3D
         public static extern int b3u_body_wake_up(ulong body);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int b3u_body_get_state(ulong body, out BodyState state);
+        public static extern int b3u_body_get_state(ulong body, out B3uBodyState state);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern ulong b3u_joint_create(uint world, in JointDesc desc);
@@ -181,18 +137,18 @@ namespace Box3D
         public static extern int b3u_joint_is_alive(ulong joint);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int b3u_joint_get_load(ulong joint, out JointLoad load);
+        public static extern int b3u_joint_get_load(ulong joint, out B3uJointLoad load);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int b3u_world_raycast(uint world, Vector3 origin, Vector3 translation,
-            ulong mask, out Hit hit);
+            ulong mask, out B3uHit hit);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int b3u_world_raycast_all(uint world, Vector3 origin, Vector3 translation,
-            ulong mask, Hit* hits, int capacity);
+            ulong mask, B3uHit* hits, int capacity);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int b3u_world_sweep_all(uint world, Vector3 a, Vector3 b, float radius,
-            Vector3 translation, ulong mask, Hit* hits, int capacity);
+            Vector3 translation, ulong mask, B3uHit* hits, int capacity);
     }
 }
