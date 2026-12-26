@@ -8,6 +8,7 @@ unity-test-project/[Oo]bj/
 unity-test-project/UserSettings/
 unity-test-project/*.csproj
 unity-test-project/*.sln*
+*.gen.csproj*
 unity-test-project/Packages/packages-lock.json
 unity-test-project/ProjectSettings/*
 !unity-test-project/ProjectSettings/ProjectVersion.txt
