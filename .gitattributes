@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.meta text eol=lf
+*.yml text eol=lf
+*.dll binary
+*.so binary
+*.dylib binary

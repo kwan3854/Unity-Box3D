@@ -1,0 +1,62 @@
+name: Desktop native CI
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.platform }} Release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, platform: macOS, binary: libbox3d_unity.dylib }
+          - { runner: ubuntu-24.04, platform: Linux, binary: libbox3d_unity.so }
+          - { runner: windows-2022, platform: Windows, binary: box3d_unity.dll }
+    defaults:
+      run:
+        shell: bash
+    env:
+      B3U_PLATFORM: ${{ matrix.platform }}
+      BINARY: ${{ matrix.binary }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Build and stage desktop plug-in
+        run: |
+          scripts/build-native.sh
+          if [[ "$B3U_PLATFORM" == macOS ]]; then
+            plugin="Packages/com.kwanjoong.box3d/Runtime/Plugins/macOS/$BINARY"
+            lipo "$plugin" -verify_arch arm64 x86_64
+            otool -D "$plugin" | grep -Fx "@rpath/$BINARY"
+          fi
+      - name: Run regression suite
+        run: ctest --test-dir "build/$B3U_PLATFORM" -C Release --output-on-failure --verbose
+      - name: Benchmark and collect binary with importer metadata
+        run: |
+          dir="build/$B3U_PLATFORM"
+          exe="$dir/box3d_unity_bench"
+          if [[ "$B3U_PLATFORM" == Windows ]]; then
+            exe="$dir/Release/box3d_unity_bench.exe"
+          fi
+          mkdir -p "artifacts/$B3U_PLATFORM"
+          "$exe" | tee "artifacts/$B3U_PLATFORM.json"
+          python3 -m json.tool "artifacts/$B3U_PLATFORM.json" > /dev/null
+          src="Packages/com.kwanjoong.box3d/Runtime/Plugins/$B3U_PLATFORM/$BINARY"
+          cp "$src" "$src.meta" "artifacts/$B3U_PLATFORM/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: native-${{ matrix.platform }}
+          path: artifacts/
+          if-no-files-found: error

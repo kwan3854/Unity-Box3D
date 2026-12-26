@@ -1,0 +1,393 @@
+#include "internal.h"
+
+_Static_assert(sizeof(B3uBodyState) == 64 && sizeof(B3uContactEvent) == 72 && sizeof(B3uHit) == 40,
+               "ABI v1 layout");
+_Static_assert(sizeof(B3uWorldDesc) == 36 && sizeof(B3uWorldStats) == 72 && sizeof(B3uBodyDesc) == 36,
+               "ABI v1 world and body layout");
+_Static_assert(sizeof(B3uShapeDesc) == 112 && sizeof(B3uJointDesc) == 104 && sizeof(B3uJointLoad) == 24,
+               "ABI v1 desktop layout");
+_Static_assert(B3_MAX_WORLDS <= 256, "world slot must fit in one byte");
+
+// Never pass a caller-supplied index to Box3D. The generation survives world destruction
+// and is shared by body and joint slots, so even a wrong-kind handle is harmless.
+static World worlds[B3_MAX_WORLDS];
+static uint32_t world_generations[B3_MAX_WORLDS];
+static uint64_t object_generations[B3_MAX_WORLDS];
+
+World* find_world(uint32_t h) {
+    unsigned slot = h & 255;
+    return h && slot < B3_MAX_WORLDS && worlds[slot].handle == h ? worlds + slot : NULL;
+}
+
+World* owner(uint64_t h) {
+    unsigned slot = (h >> 16) & 255;
+    return h && slot < B3_MAX_WORLDS && worlds[slot].handle ? worlds + slot : NULL;
+}
+
+uint64_t next_handle(World* w, int slot) {
+    unsigned index = w->handle & 255;
+    if (object_generations[index] == (UINT64_MAX >> 24)) {
+        return 0; // Never wrap a generation back onto a previously issued handle.
+    }
+    return (++object_generations[index] << 24) | ((uint64_t)index << 16) | (uint16_t)slot;
+}
+
+Body* find_body(uint64_t h) {
+    World* w = owner(h);
+    int i = (uint16_t)h;
+    return w && i < w->body_end && w->bodies[i].handle == h ? w->bodies + i : NULL;
+}
+
+uint32_t b3u_abi_version(void) {
+    return BOX3D_UNITY_ABI_VERSION;
+}
+
+int64_t b3u_engine_bytes(void) {
+    return b3GetByteCount();
+}
+
+static void dispose(World* w) {
+    if (B3_IS_NON_NULL(w->id)) {
+        b3DestroyWorld(w->id);
+    }
+    for (int i = 0; i < w->body_end; i++) {
+        free_shapes(w->bodies + i);
+    }
+    free(w->bodies);
+    free(w->joints);
+    free(w->events);
+    free(w->broken);
+    free(w->contacts);
+    free(w->visitors);
+    free(w->current.pairs);
+    free(w->previous.pairs);
+    free(w->current.buckets);
+    free(w->previous.buckets);
+    *w = (World){0};
+}
+
+uint32_t b3u_world_create(const B3uWorldDesc* d) {
+    if (!d || !valid_vector(d->gravity) || d->worker_count < 0 || d->worker_count > B3_MAX_WORKERS ||
+        d->body_capacity < 0 || d->body_capacity > 65536 || d->joint_capacity < 0 || d->joint_capacity > 65536 ||
+        d->pair_capacity < 0 || d->pair_capacity > 1048576 || d->event_capacity < 0 ||
+        d->event_capacity > 4194304) {
+        return 0;
+    }
+    int index = 0;
+    while (index < B3_MAX_WORLDS && (worlds[index].handle || world_generations[index] == 0xffffff ||
+                                     object_generations[index] == (UINT64_MAX >> 24))) {
+        index++;
+    }
+    if (index == B3_MAX_WORLDS) {
+        return 0;
+    }
+    World* w = worlds + index;
+    w->body_cap = d->body_capacity ? d->body_capacity : 1024;
+    w->joint_cap = d->joint_capacity ? d->joint_capacity : 256;
+    w->event_cap = d->event_capacity ? d->event_capacity : 8192;
+    w->pair_cap = d->pair_capacity ? d->pair_capacity : 4096;
+    w->bodies = calloc(w->body_cap, sizeof(Body));
+    w->joints = calloc(w->joint_cap, sizeof(Joint));
+    w->broken = calloc(w->joint_cap, sizeof(uint64_t));
+    w->events = calloc(w->event_cap, sizeof(B3uContactEvent));
+    // An extra scratch slot lets us detect a saturated contact list.
+    w->contacts = calloc((size_t)w->pair_cap + 1, sizeof(b3ContactData));
+    w->visitors = calloc(w->pair_cap, sizeof(b3ShapeId));
+    w->current.pairs = calloc(w->pair_cap, sizeof(Pair));
+    w->previous.pairs = calloc(w->pair_cap, sizeof(Pair));
+    w->current.buckets = calloc(w->pair_cap, sizeof(int));
+    w->previous.buckets = calloc(w->pair_cap, sizeof(int));
+    if (!w->bodies || !w->joints || !w->broken || !w->events || !w->contacts || !w->visitors ||
+        !w->current.pairs || !w->previous.pairs || !w->current.buckets || !w->previous.buckets) {
+        dispose(w);
+        return 0;
+    }
+    b3WorldDef def = b3DefaultWorldDef();
+    def.gravity = polar(d->gravity);
+    def.workerCount = d->worker_count > 1 ? (uint32_t)d->worker_count : 1;
+    def.enableSleep = !d->disable_sleep;
+    def.capacity.dynamicBodyCount = w->body_cap;
+    def.capacity.dynamicShapeCount = w->body_cap;
+    def.capacity.contactCount = w->pair_cap;
+    w->id = b3CreateWorld(&def);
+    if (B3_IS_NULL(w->id)) {
+        dispose(w);
+        return 0;
+    }
+    w->handle = (++world_generations[index] << 8) | (unsigned)index;
+    w->stats.worker_count = b3World_GetWorkerCount(w->id);
+    // Start the lazy upstream scheduler before the application enters its step loop.
+    if (w->stats.worker_count > 1) {
+        b3World_Step(w->id, 0, 1);
+    }
+    return w->handle;
+}
+
+int32_t b3u_world_destroy(uint32_t h) {
+    World* w = find_world(h);
+    if (!w) {
+        return 0;
+    }
+    dispose(w);
+    return 1;
+}
+
+int32_t b3u_world_set_gravity(uint32_t h, B3uVec3 gravity) {
+    World* w = find_world(h);
+    if (!w || !valid_vector(gravity)) {
+        return 0;
+    }
+    b3World_SetGravity(w->id, polar(gravity));
+    return 1;
+}
+
+int32_t b3u_world_get_stats(uint32_t h, B3uWorldStats* stats) {
+    World* w = find_world(h);
+    if (!w || !stats) {
+        return 0;
+    }
+    *stats = w->stats;
+    stats->awake_bodies = b3World_GetAwakeBodyCount(w->id);
+    return 1;
+}
+
+int32_t b3u_world_explode(uint32_t h, B3uVec3 position, float radius, float impulse) {
+    World* w = find_world(h);
+    if (!w || !valid_vector(position) || !isfinite(radius) || radius <= 0 || !isfinite(impulse)) {
+        return 0;
+    }
+    b3ExplosionDef def = b3DefaultExplosionDef();
+    def.position = polar(position);
+    def.radius = radius;
+    def.impulsePerArea = impulse;
+    b3World_Explode(w->id, &def);
+    return 1;
+}
+
+uint64_t b3u_body_create(uint32_t h, const B3uBodyDesc* d) {
+    World* w = find_world(h);
+    b3Transform t;
+    if (!w || !d || d->type < B3U_STATIC || d->type > B3U_DYNAMIC || !transform(d->pose, &t)) {
+        return 0;
+    }
+    int i = 0;
+    while (i < w->body_cap && w->bodies[i].handle) {
+        i++;
+    }
+    if (i == w->body_cap) {
+        return 0;
+    }
+    uint64_t handle = next_handle(w, i);
+    if (!handle) {
+        return 0;
+    }
+    Body* b = w->bodies + i;
+    b3BodyDef def = b3DefaultBodyDef();
+    def.position = t.p;
+    def.rotation = t.q;
+    def.type = (b3BodyType)d->type;
+    def.isBullet = d->bullet != 0 && d->type == B3U_DYNAMIC;
+    def.userData = b;
+    b->id = b3CreateBody(w->id, &def);
+    if (B3_IS_NULL(b->id)) {
+        return 0;
+    }
+    b->world = w;
+    b->type = d->type;
+    b->handle = handle;
+    if (i >= w->body_end) {
+        w->body_end = i + 1;
+    }
+    w->stats.bodies++;
+    return b->handle;
+}
+
+int32_t b3u_body_destroy(uint64_t h) {
+    Body* b = find_body(h);
+    if (!b) {
+        return 0;
+    }
+    World* w = b->world;
+    // Box3D destroys attached joints with the body.
+    for (int i = 0; i < w->joint_end; i++) {
+        Joint* j = w->joints + i;
+        if (j->handle && (j->a == b || j->b == b)) {
+            j->handle = 0;
+            w->stats.joints--;
+        }
+    }
+    b3DestroyBody(b->id);
+    free_shapes(b);
+    *b = (Body){0};
+    w->stats.bodies--;
+    return 1;
+}
+
+int32_t b3u_body_is_alive(uint64_t h) {
+    return find_body(h) != NULL;
+}
+
+int32_t b3u_body_wake_up(uint64_t h) {
+    Body* b = find_body(h);
+    if (!b || b->type == B3U_STATIC) {
+        return 0;
+    }
+    b3Body_SetAwake(b->id, true);
+    return 1;
+}
+
+int32_t b3u_body_place(uint64_t h, B3uPose pose) {
+    Body* b = find_body(h);
+    b3Transform t;
+    if (!b || !transform(pose, &t)) {
+        return 0;
+    }
+    if (b->type != B3U_STATIC) {
+        b3Body_SetAwake(b->id, true);
+    }
+    b3Body_SetTransform(b->id, t.p, t.q);
+    return 1;
+}
+
+int32_t b3u_body_move_to(uint64_t h, B3uPose pose, float dt) {
+    Body* b = find_body(h);
+    b3Transform t;
+    if (!b || b->type != B3U_KINEMATIC || !transform(pose, &t) || !isfinite(dt) || dt < 1e-6f) {
+        return 0;
+    }
+    b3Body_SetTargetTransform(b->id, t, dt, true);
+    return 1;
+}
+
+int32_t b3u_body_set_kinematic(uint64_t h, int32_t kinematic) {
+    Body* b = find_body(h);
+    if (!b || b->type == B3U_STATIC) {
+        return 0;
+    }
+    int type = kinematic ? B3U_KINEMATIC : B3U_DYNAMIC;
+    if (type == b->type) {
+        return 1;
+    }
+    // Stay on SetType's disabled-body path. Avoid transferring between identical awake sets.
+    b3Body_SetAwake(b->id, true);
+    b3Body_Disable(b->id);
+    b3Body_SetType(b->id, (b3BodyType)type);
+    b3Body_Enable(b->id);
+    b3Body_SetAwake(b->id, true);
+    b->type = type;
+    return 1;
+}
+
+int32_t b3u_body_set_velocity(uint64_t h, B3uVec3 v, B3uVec3 omega) {
+    Body* b = find_body(h);
+    if (!b || b->type == B3U_STATIC || !valid_vector(v) || !valid_vector(omega)) {
+        return 0;
+    }
+    b3Body_SetLinearVelocity(b->id, polar(v));
+    b3Body_SetAngularVelocity(b->id, axial(omega));
+    return 1;
+}
+
+int32_t b3u_body_add_force(uint64_t h, B3uVec3 v) {
+    Body* b = find_body(h);
+    if (!b || b->type != B3U_DYNAMIC || !valid_vector(v)) {
+        return 0;
+    }
+    b3Body_ApplyForceToCenter(b->id, polar(v), true);
+    return 1;
+}
+
+int32_t b3u_body_add_torque(uint64_t h, B3uVec3 v) {
+    Body* b = find_body(h);
+    if (!b || b->type != B3U_DYNAMIC || !valid_vector(v)) {
+        return 0;
+    }
+    b3Body_ApplyTorque(b->id, axial(v), true);
+    return 1;
+}
+
+int32_t b3u_body_add_impulse(uint64_t h, B3uVec3 v) {
+    Body* b = find_body(h);
+    if (!b || b->type != B3U_DYNAMIC || !valid_vector(v)) {
+        return 0;
+    }
+    b3Body_ApplyLinearImpulseToCenter(b->id, polar(v), true);
+    return 1;
+}
+
+static void read_body(const Body* b, B3uBodyState* state) {
+    b3Transform t = b3Body_GetTransform(b->id);
+    *state = (B3uBodyState){b->handle,
+                            {unity(t.p), {-t.q.v.x, -t.q.v.y, t.q.v.z, t.q.s}},
+                            unity(b3Body_GetLinearVelocity(b->id)),
+                            unity_axial(b3Body_GetAngularVelocity(b->id)),
+                            b3Body_IsAwake(b->id)};
+}
+
+int32_t b3u_body_get_state(uint64_t h, B3uBodyState* state) {
+    Body* b = find_body(h);
+    if (!b || !state) {
+        return 0;
+    }
+    read_body(b, state);
+    return 1;
+}
+
+int32_t b3u_world_read_states(uint32_t h, B3uBodyState* out, int32_t cap) {
+    World* w = find_world(h);
+    if (!w || !out) {
+        return 0;
+    }
+    int n = 0;
+    for (int i = 0; i < w->body_end && n < cap; i++) {
+        Body* b = w->bodies + i;
+        if (b->handle && b->type != B3U_STATIC) {
+            read_body(b, out + n++);
+        }
+    }
+    return n;
+}
+
+int32_t b3u_world_step(uint32_t h, float dt, int32_t substeps) {
+    World* w = find_world(h);
+    if (!w || !isfinite(dt) || dt < 1e-6f || dt > 1 || substeps < 1 || substeps > 128) {
+        return 0;
+    }
+    for (int i = 0; i < w->body_end; i++) {
+        Body* b = w->bodies + i;
+        if (!b->handle) {
+            continue;
+        }
+        b->before = b3Body_GetTransform(b->id);
+        b->was_awake = b3Body_IsAwake(b->id);
+        b->center = b3Body_GetWorldCenter(b->id);
+        b->linear = b3Body_GetLinearVelocity(b->id);
+        b->angular = b3Body_GetAngularVelocity(b->id);
+    }
+    guard_twists(w);
+    b3World_Step(w->id, dt, substeps);
+    w->stats.steps++;
+    for (int i = 0; i < w->body_end; i++) {
+        Body* b = w->bodies + i;
+        if (!b->handle || b->type == B3U_STATIC) {
+            continue;
+        }
+        if (!b3IsValidTransform(b3Body_GetTransform(b->id)) || !b3IsValidVec3(b3Body_GetLinearVelocity(b->id)) ||
+            !b3IsValidVec3(b3Body_GetAngularVelocity(b->id))) {
+            b3Body_SetTransform(b->id, b->before.p, b->before.q);
+            b3Body_SetLinearVelocity(b->id, b3Vec3_zero);
+            b3Body_SetAngularVelocity(b->id, b3Vec3_zero);
+            w->stats.sanitized_bodies++;
+        }
+    }
+    record_contacts(w);
+    break_joints(w);
+    return 1;
+}
+
+int32_t b3u_world_step_and_read_states(uint32_t h, float dt, int32_t substeps, B3uBodyState* out, int32_t cap) {
+    if (!out || cap < 1 || !b3u_world_step(h, dt, substeps)) {
+        return 0;
+    }
+    return b3u_world_read_states(h, out, cap);
+}

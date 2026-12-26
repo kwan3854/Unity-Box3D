@@ -1,0 +1,6 @@
+{
+  "name": "Box3D.Editor",
+  "rootNamespace": "Box3D.Editor",
+  "references": ["Box3D.Runtime"],
+  "includePlatforms": ["Editor"]
+}
