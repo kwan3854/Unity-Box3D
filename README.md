@@ -38,6 +38,8 @@ We pin [the upstream C17 source](https://github.com/erincatto/box3d/tree/804557e
 
 See [the architecture guide](docs/ARCHITECTURE.md) for coordinates, handle lifetimes, capacities, breakable joints, rays and sweeps.
 
+The [0.2.0 source API](docs/ARCHITECTURE.md#runtime-controls-and-queries-in-020) adds point forces and impulses, live mass and surface changes, driven hinges, ropes, overlap queries, character mover planes, pair exclusions and sensor reads. [Build the matching plug-in](CONTRIBUTING.md#build-a-local-plug-in) before using these calls. The release links and recorded Editor results below refer to 0.1.0.
+
 ## Install
 
 Use **Unity 6 (6000.0+)** on macOS arm64 or x86_64, Linux x86_64 or Windows x64. The package passed EditMode tests on **6000.3.30f1** and **7000.0.0b2 with CoreCLR**.

@@ -106,7 +106,8 @@ void record_contacts(World* w) {
                     continue;
                 }
                 Shape* visitor = b3Shape_GetUserData(id);
-                if (visitor->sensor && b3StoreShapeId(s->id) > b3StoreShapeId(id)) {
+                if ((visitor->sensor && b3StoreShapeId(s->id) > b3StoreShapeId(id)) ||
+                    pair_ignored(b, visitor->body)) {
                     continue;
                 }
                 B3uContactEvent event = {0};
@@ -129,7 +130,7 @@ void record_contacts(World* w) {
     w->current = temp;
 }
 
-int32_t b3u_world_read_contacts(uint32_t h, uint64_t* cursor, B3uContactEvent* out, int32_t cap) {
+static int32_t read_events(uint32_t h, uint64_t* cursor, B3uContactEvent* out, int32_t cap, bool sensors_only) {
     World* w = find_world(h);
     if (!w || !cursor || !out || cap <= 0) {
         return 0;
@@ -141,7 +142,18 @@ int32_t b3u_world_read_contacts(uint32_t h, uint64_t* cursor, B3uContactEvent* o
     }
     int n = 0;
     while (n < cap && *cursor < end) {
-        out[n++] = w->events[(*cursor)++ % size];
+        const B3uContactEvent* event = &w->events[(*cursor)++ % size];
+        if (!sensors_only || event->sensor) {
+            out[n++] = *event;
+        }
     }
     return n;
+}
+
+int32_t b3u_world_read_contacts(uint32_t h, uint64_t* cursor, B3uContactEvent* out, int32_t cap) {
+    return read_events(h, cursor, out, cap, false);
+}
+
+int32_t b3u_world_read_sensors(uint32_t h, uint64_t* cursor, B3uContactEvent* out, int32_t cap) {
+    return read_events(h, cursor, out, cap, true);
 }

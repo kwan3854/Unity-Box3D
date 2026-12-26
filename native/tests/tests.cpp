@@ -70,6 +70,7 @@ static void determinism() {
     CHECK(!stats(a).sanitized_bodies && !stats(b).sanitized_bodies && stats(a).events_written > 100);
     CHECK(b3u_world_destroy(a) && b3u_world_destroy(b));
     std::printf("T1 600 x 104 identical pose/velocity records, final FNV-1a %016" PRIx64 "\n", hash);
+    CHECK(hash == UINT64_C(0x80e4316b5470c9a6)); // v0.1.0 desktop replay
 }
 
 static void abuse() {

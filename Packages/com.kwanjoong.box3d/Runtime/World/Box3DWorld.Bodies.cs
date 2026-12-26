@@ -165,6 +165,46 @@ namespace Box3D
                 ? Box3DResult.Ok
                 : Explain(body, DynamicOnly);
 
+        /// <summary>Force in N at a world-space point during the next step.</summary>
+        public Box3DResult ApplyForceAtPoint(Box3DBodyHandle body, Vector3 force, Vector3 worldPoint)
+            => BodyMutation(body, DynamicOnly, Owns(body.Value) &&
+                Native.b3u_body_apply_force_at_point(body.Value, force, worldPoint) != 0);
+
+        /// <summary>Instantaneous impulse in N·s at a world-space point.</summary>
+        public Box3DResult ApplyImpulseAtPoint(Box3DBodyHandle body, Vector3 impulse, Vector3 worldPoint)
+            => BodyMutation(body, DynamicOnly, Owns(body.Value) &&
+                Native.b3u_body_apply_impulse_at_point(body.Value, impulse, worldPoint) != 0);
+
+        /// <summary>Reads the current mass and local inertia of a dynamic body.</summary>
+        public bool TryGetMassData(Box3DBodyHandle body, out B3uMassData data)
+        {
+            data = default;
+            bool ok = Owns(body.Value) && Native.b3u_body_get_mass_data(body.Value, out data) != 0;
+            GC.KeepAlive(this);
+            return ok;
+        }
+
+        /// <summary>Overrides dynamic mass and positive-definite inertia. Adding shapes recomputes both.</summary>
+        public Box3DResult SetMassData(Box3DBodyHandle body, in B3uMassData data)
+            => BodyMutation(body, DynamicOnly, Owns(body.Value) && Native.b3u_body_set_mass_data(body.Value, data) != 0);
+
+        /// <summary>Changes one shape's surface. Indices start at zero and follow successful add order.</summary>
+        public Box3DResult SetShapeMaterial(Box3DBodyHandle body, int shapeIndex, float friction, float restitution,
+            ushort materialTag)
+            => BodyMutation(body, AnyType, Owns(body.Value) &&
+                Native.b3u_shape_set_material(body.Value, shapeIndex, friction, restitution, materialTag) != 0);
+
+        /// <summary>Changes one shape's filter and recomputes contacts on the next step.</summary>
+        public Box3DResult SetShapeFilter(Box3DBodyHandle body, int shapeIndex, ulong layerBits, ulong maskBits)
+            => BodyMutation(body, AnyType, Owns(body.Value) &&
+                Native.b3u_shape_set_filter(body.Value, shapeIndex, layerBits, maskBits) != 0);
+
+        private Box3DResult BodyMutation(Box3DBodyHandle body, int allowedTypes, bool ok)
+        {
+            GC.KeepAlive(this);
+            return ok ? Box3DResult.Ok : Explain(body, allowedTypes);
+        }
+
         public Box3DResult WakeUp(Box3DBodyHandle body)
             => Owns(body.Value) && Native.b3u_body_wake_up(body.Value) != 0 ? Box3DResult.Ok : Explain(body, Movable);
 

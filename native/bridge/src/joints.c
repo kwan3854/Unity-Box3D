@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <box3d/constants.h>
 
 static Joint* find_joint(uint64_t h) {
     World* w = owner(h);
@@ -6,14 +7,17 @@ static Joint* find_joint(uint64_t h) {
     return w && i < w->joint_end && w->joints[i].handle == h ? w->joints + i : NULL;
 }
 
-uint64_t b3u_joint_create(uint32_t h, const B3uJointDesc* d) {
+// Reserved for the pair-ignore API, never accepted as a public joint descriptor type.
+enum { FILTER_ONLY = -1 };
+
+static uint64_t create_joint(uint32_t h, const B3uJointDesc* d) {
     World* w = find_world(h);
     if (!w || !d || !isfinite(d->max_force) || !isfinite(d->max_torque) || d->max_force < 0 || d->max_torque < 0) {
         return 0;
     }
     Body *a = find_body(d->body_a), *b = find_body(d->body_b);
     if (!a || !b || a == b || a->world != w || b->world != w ||
-        (a->type != B3U_DYNAMIC && b->type != B3U_DYNAMIC)) {
+        (d->type != FILTER_ONLY && a->type != B3U_DYNAMIC && b->type != B3U_DYNAMIC)) {
         return 0;
     }
     int i = 0;
@@ -37,6 +41,12 @@ uint64_t b3u_joint_create(uint32_t h, const B3uJointDesc* d) {
     }
     b3JointId id;
     switch (d->type) {
+        case FILTER_ONLY: {
+            b3FilterJointDef def = b3DefaultFilterJointDef();
+            def.base = base;
+            id = b3CreateFilterJoint(w->id, &def);
+            break;
+        }
         case B3U_WELD:
             weld.base = base;
             id = b3CreateWeldJoint(w->id, &weld);
@@ -98,8 +108,10 @@ uint64_t b3u_joint_create(uint32_t h, const B3uJointDesc* d) {
                  d->max_force,
                  d->max_torque,
                  d->type == B3U_SPHERICAL && d->limit_twist,
+                 d->type == FILTER_ONLY,
                  base.localFrameA.q,
-                 base.localFrameB.q};
+                 base.localFrameB.q,
+                 NULL};
     w->stats.joints++;
     if (i >= w->joint_end) {
         w->joint_end = i + 1;
@@ -107,14 +119,21 @@ uint64_t b3u_joint_create(uint32_t h, const B3uJointDesc* d) {
     return j->handle;
 }
 
+uint64_t b3u_joint_create(uint32_t h, const B3uJointDesc* d) {
+    return d && d->type != FILTER_ONLY ? create_joint(h, d) : 0;
+}
+
 int32_t b3u_joint_destroy(uint64_t h) {
     Joint* j = find_joint(h);
     if (!j) {
         return 0;
     }
+    if (j->filter) {
+        // DestroyJoint alone doesn't mark stationary proxies for another pair query.
+        b3Joint_SetCollideConnected(j->id, true);
+    }
     b3DestroyJoint(j->id, true);
-    j->a->world->stats.joints--;
-    j->handle = 0;
+    forget_joint(j);
     return 1;
 }
 
@@ -185,4 +204,106 @@ int32_t b3u_world_read_broken_joints(uint32_t h, uint64_t* out, int32_t cap) {
     w->head = (w->head + n) % w->joint_cap;
     w->pending -= n;
     return n;
+}
+
+// Keep each filter on the newer body's list. Sensor collection then visits only
+// exclusions for this body instead of scanning every joint for every overlap.
+static Joint** ignore_link(Body* newer, Body* older) {
+    Joint** link = &newer->ignores;
+    while (*link && (*link)->b != older) {
+        link = &(*link)->next_ignore;
+    }
+    return link;
+}
+
+bool pair_ignored(Body* a, Body* b) {
+    return (a->handle > b->handle ? *ignore_link(a, b) : *ignore_link(b, a)) != NULL;
+}
+
+void forget_joint(Joint* j) {
+    if (j->filter) {
+        *ignore_link(j->a, j->b) = j->next_ignore;
+    }
+    j->a->world->stats.joints--;
+    j->handle = 0;
+}
+
+int32_t b3u_world_set_pair_ignore(uint32_t h, uint64_t ha, uint64_t hb, int32_t ignore) {
+    World* w = find_world(h);
+    Body *a = find_body(ha), *b = find_body(hb);
+    if (!w || !a || !b || a == b || a->world != w || b->world != w) {
+        return 0;
+    }
+    if (a->handle < b->handle) {
+        Body* temp = a;
+        a = b;
+        b = temp;
+    }
+    Joint* current = *ignore_link(a, b);
+    if (current) {
+        return ignore ? 1 : b3u_joint_destroy(current->handle);
+    }
+    if (!ignore) {
+        return 1;
+    }
+    B3uJointDesc d = {0};
+    d.body_a = a->handle;
+    d.body_b = b->handle;
+    d.type = FILTER_ONLY;
+    Joint* j = find_joint(create_joint(h, &d));
+    if (!j) {
+        return 0;
+    }
+    j->next_ignore = a->ignores;
+    a->ignores = j;
+    return 1;
+}
+
+static void wake_joint(Joint* j) {
+    if (j->a->type != B3U_STATIC) {
+        b3Body_SetAwake(j->a->id, true);
+    }
+    if (j->b->type != B3U_STATIC) {
+        b3Body_SetAwake(j->b->id, true);
+    }
+}
+
+int32_t b3u_joint_set_revolute(uint64_t h, const B3uRevoluteSettings* s) {
+    Joint* j = find_joint(h);
+    if (!j || b3Joint_GetType(j->id) != b3_revoluteJoint || !s || !isfinite(s->lower_angle) ||
+        !isfinite(s->upper_angle) || s->lower_angle > s->upper_angle || !isfinite(s->target_angle) ||
+        fabsf(s->target_angle) > B3_PI || !isfinite(s->hertz) || s->hertz < 0 || !isfinite(s->damping_ratio) ||
+        s->damping_ratio < 0 || !isfinite(s->max_spring_torque) || s->max_spring_torque < 0 ||
+        !isfinite(s->motor_speed) || !isfinite(s->max_motor_torque) || s->max_motor_torque < 0) {
+        return 0;
+    }
+    b3RevoluteJoint_SetLimits(j->id, s->lower_angle, s->upper_angle);
+    b3RevoluteJoint_EnableLimit(j->id, s->enable_limit != 0);
+    b3RevoluteJoint_SetTargetAngle(j->id, s->target_angle);
+    b3RevoluteJoint_SetSpringHertz(j->id, s->hertz);
+    b3RevoluteJoint_SetSpringDampingRatio(j->id, s->damping_ratio);
+    b3RevoluteJoint_SetMaxSpringTorque(j->id, s->max_spring_torque);
+    b3RevoluteJoint_EnableSpring(j->id, s->enable_spring != 0);
+    b3RevoluteJoint_SetMotorSpeed(j->id, s->motor_speed);
+    b3RevoluteJoint_SetMaxMotorTorque(j->id, s->max_motor_torque);
+    b3RevoluteJoint_EnableMotor(j->id, s->enable_motor != 0);
+    wake_joint(j);
+    return 1;
+}
+
+int32_t b3u_joint_set_distance_range(uint64_t h, float min_length, float max_length) {
+    Joint* j = find_joint(h);
+    if (!j || b3Joint_GetType(j->id) != b3_distanceJoint || !isfinite(min_length) || !isfinite(max_length) ||
+        min_length < 0 || min_length > max_length || max_length < B3_LINEAR_SLOP || max_length > B3_HUGE) {
+        return 0;
+    }
+    // The pinned solver uses the rigid length when spring mode is off or limits coincide.
+    // Zero hertz skips the spring impulse but keeps the unilateral limit rows active.
+    b3DistanceJoint_SetLength(j->id, max_length);
+    b3DistanceJoint_SetLengthRange(j->id, min_length, max_length);
+    b3DistanceJoint_SetSpringHertz(j->id, 0);
+    b3DistanceJoint_EnableSpring(j->id, true);
+    b3DistanceJoint_EnableLimit(j->id, true);
+    wake_joint(j);
+    return 1;
 }

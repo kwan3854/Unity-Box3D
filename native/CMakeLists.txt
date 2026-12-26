@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(box3d_unity VERSION 0.1.0 LANGUAGES C CXX)
+project(box3d_unity VERSION 0.2.0 LANGUAGES C CXX)
 
 set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -11,6 +11,7 @@ find_package(Threads REQUIRED)
 add_library(box3d_unity_bridge SHARED
     bridge/src/box3d_unity.c
     bridge/src/shapes.c
+    bridge/src/queries.c
     bridge/src/joints.c
     bridge/src/contacts.c)
 set_target_properties(box3d_unity_bridge PROPERTIES
@@ -33,4 +34,12 @@ if(BUILD_TESTING)
         target_link_libraries(box3d_unity_${name} PRIVATE box3d_unity_bridge)
     endforeach()
     add_test(NAME box3d_unity_tests COMMAND box3d_unity_tests)
+
+    add_executable(box3d_unity_expansion tests/expansion.c)
+    set_target_properties(box3d_unity_expansion PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+    target_link_libraries(box3d_unity_expansion PRIVATE box3d_unity_bridge)
+    if(NOT MSVC)
+        target_link_libraries(box3d_unity_expansion PRIVATE m)
+    endif()
+    add_test(NAME box3d_unity_expansion COMMAND box3d_unity_expansion)
 endif()

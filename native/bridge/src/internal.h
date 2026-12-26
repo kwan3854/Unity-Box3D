@@ -38,6 +38,7 @@ static inline bool transform(B3uPose pose, b3Transform* out) {
 }
 
 typedef struct Body Body;
+typedef struct Joint Joint;
 typedef struct World World;
 
 typedef struct Shape {
@@ -45,6 +46,7 @@ typedef struct Shape {
     Body* body;
     b3ShapeId id;
     b3MeshData* mesh;
+    int index;
     uint16_t tag;
     bool sensor;
 } Shape;
@@ -56,18 +58,21 @@ struct Body {
     int type;
     bool was_awake;
     Shape* shapes;
+    Joint* ignores;
     b3Transform before;
     b3Vec3 center, linear, angular;
 };
 
-typedef struct {
+struct Joint {
     uint64_t handle;
     b3JointId id;
     Body *a, *b;
     float max_force, max_torque;
     bool guard_twist;
+    bool filter;
     b3Quat qa, qb;
-} Joint;
+    Joint* next_ignore;
+};
 
 typedef struct {
     uint64_t a, b;
@@ -103,6 +108,8 @@ World* owner(uint64_t handle);
 uint64_t next_handle(World* w, int slot);
 Body* find_body(uint64_t handle);
 void free_shapes(Body* b);
+bool pair_ignored(Body* a, Body* b);
+void forget_joint(Joint* j);
 void guard_twists(World* w);
 void break_joints(World* w);
 void record_contacts(World* w);

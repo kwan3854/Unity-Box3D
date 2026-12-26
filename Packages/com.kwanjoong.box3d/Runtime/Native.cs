@@ -11,6 +11,7 @@ namespace Box3D
     {
         public const string Library = "box3d_unity";
         public const uint AbiVersion = 1;
+        public const int MaxMoverPlanes = 256;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct WorldDesc
@@ -150,5 +151,67 @@ namespace Box3D
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int b3u_world_sweep_all(uint world, Vector3 a, Vector3 b, float radius,
             Vector3 translation, ulong mask, B3uHit* hits, int capacity);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_body_apply_force_at_point(ulong body, Vector3 force, Vector3 worldPoint);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_body_apply_impulse_at_point(ulong body, Vector3 impulse, Vector3 worldPoint);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_body_get_mass_data(ulong body, out B3uMassData data);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_body_set_mass_data(ulong body, in B3uMassData data);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_shape_set_material(ulong body, int shapeIndex, float friction, float restitution,
+            ushort materialTag);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_shape_set_filter(ulong body, int shapeIndex, ulong layerBits, ulong maskBits);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_world_set_pair_ignore(uint world, ulong bodyA, ulong bodyB, int ignore);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_world_read_sensors(uint world, ref ulong cursor, B3uContactEvent* events, int capacity);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_joint_set_revolute(ulong joint, in B3uRevoluteSettings settings);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_joint_set_distance_range(ulong joint, float minLength, float maxLength);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_world_overlap_aabb(uint world, Vector3 min, Vector3 max, ulong mask,
+            ulong ignoreBody, B3uOverlap* hits, int capacity);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_world_overlap_sphere(uint world, Vector3 center, float radius, ulong mask,
+            ulong ignoreBody, B3uOverlap* hits, int capacity);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_world_overlap_capsule(uint world, Vector3 a, Vector3 b, float radius, ulong mask,
+            ulong ignoreBody, B3uOverlap* hits, int capacity);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_world_overlap_box(uint world, Pose pose, Vector3 halfExtents, ulong mask,
+            ulong ignoreBody, B3uOverlap* hits, int capacity);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern float b3u_world_cast_mover(uint world, in B3uMover mover, Vector3 translation,
+            ulong mask, ulong ignoreBody);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_world_collide_mover(uint world, in B3uMover mover, ulong mask, ulong ignoreBody,
+            B3uMoverPlane* planes, int capacity);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_solve_planes(Vector3 targetDelta, B3uMoverPlane* planes, int count,
+            out B3uPlaneResult result);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int b3u_clip_vector(Vector3 vector, B3uMoverPlane* planes, int count, out Vector3 result);
     }
 }

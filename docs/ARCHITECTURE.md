@@ -55,6 +55,53 @@ The [shape builder](../native/bridge/src/shapes.c) makes a **12-sided cylinder**
 
 For rays and sweeps `Box3DWorld` accepts a direction and maximum distance. The C ABI takes their product as the segment translation. Results are nearest first, capped at the supplied buffer length. A capsule sweep takes two world-space cap centres. Equal centres sweep a sphere.
 
+## Runtime controls and queries in 0.2.0
+
+The 32 original entry points keep their ABI v1 signatures, layouts and version check. The [18 additions](../native/bridge/include/box3d_unity.h) require a matching 0.2.0 native build. An old library still reports ABI v1 and will be missing those symbols.
+
+### Bodies and shapes
+
+- `ApplyForceAtPoint` and `ApplyImpulseAtPoint` take a world-space vector followed by a world-space point. Both wake a dynamic body. Force lasts one step. Impulse changes velocity immediately.
+- Use `TryGetMassData` and `SetMassData` after attaching all the shapes. The centre is body-local. The inertia tensor is about that centre in local axes, with the diagonal in XX, YY, ZZ order and the other entries in XY, XZ, YZ order. Supply a positive mass and a positive-definite tensor. When scaling all densities equally, scale the mass and both inertia vectors by the same ratio. Adding a shape or changing body type recomputes mass properties.
+- `SetShapeMaterial` replaces friction, restitution and the reported 16-bit tag. `SetShapeFilter` replaces both bit sets and asks Box3D to rebuild contacts on its next step. A shape index counts successful additions to that body from zero. Later additions leave earlier indices intact.
+- `SetPairIgnore(a, b, true)` installs a Box3D filter joint and suppresses sensor events for that pair. Calling it again in either order is harmless. Each active exclusion uses one joint slot and links the bodies in the same simulation island. Restoring the pair marks proxies for reconsideration, including stationary bodies. Destroying either body frees the slot. Other joint and layer restrictions still apply.
+
+### Joint settings
+
+Configure a newly created joint before the first step, then update it as needed. `SetRevoluteSettings` replaces all three sets of controls about frame Z. Limits clamp to ±0.99π, the spring target must be within ±π, motor speed is in rad/s and the two drive torque caps are in N·m. Specify a positive cap for each drive that should exert torque. The break thresholds in the original descriptor are independent.
+
+```csharp
+world.SetRevoluteSettings(hinge, new B3uRevoluteSettings
+{
+    EnableLimit = true, LowerAngle = -0.5f, UpperAngle = 0.5f,
+    EnableMotor = true, MotorSpeed = 1f, MaxMotorTorque = 12f
+});
+world.SetDistanceRange(rope, 0f, 2f);
+```
+
+The distance setter enables limit rows with spring mode on and zero hertz. This lets a slack rope move freely until a limit engages. Box3D clamps the lower limit to 5 mm even for a zero input. Maximum length must be between 5 mm and 100 km. Equal bounds make a rigid rod at the supplied length. Unconfigured distance joints retain their original rigid behaviour.
+
+### Overlaps, sensors and movers
+
+`OverlapAABB(min, max, ...)` reports broad-phase candidates, which can include near misses. Use `OverlapBox(center, halfExtents, rotation, ...)` for an exact box check. Sphere and capsule overlaps also test geometry. Each result identifies a shape, so compounds may return several hits. Results include sensors and use tree traversal order. Supply a reusable span and consume only the returned prefix. A full buffer may indicate truncation. All four queries and both mover calls use the query mask against shape layers and skip shapes with a zero collision mask. The optional ignored handle excludes all shapes of that exact body.
+
+`ReadSensors(ref cursor, events)` scans the existing contact ring with a separate cursor. It advances over physical contacts even when the return count is zero. The same ring capacity and overrun rules apply, so cursor distance includes skipped records.
+
+A `B3uMover` holds a world origin, cap centre offsets A and B in world axes, and a positive radius. Movers skip sensors. `CastMover` returns a fraction of the requested translation and ignores initial overlap. Use `CollideMover` for touching planes. The point is relative to the mover origin. The pinned engine can omit deep overlaps where the capsule axis penetrates a hull. Keep the last valid pose for recovery.
+
+```csharp
+// Reuse a B3uMoverPlane[] allocated during setup.
+int count = world.CollideMover(mover, planeBuffer, mask, ignoreBody: player);
+var planes = planeBuffer.AsSpan(0, count);
+if (Box3DWorld.SolvePlanes(desiredDelta, planes).TryGetValue(out var solved))
+{
+    mover.Origin += solved.Delta;
+    velocity = Box3DWorld.ClipVector(velocity, planes).ValueOr(velocity);
+}
+```
+
+Solve and clip accept at most `Native.MaxMoverPlanes` (256) planes using bounded native stack storage. The solver writes each plane's push in place. Clip removes inward velocity only for positive pushes with `ClipVelocity` enabled. Lower the default `PushLimit` from `float.MaxValue` and disable clipping for a soft surface. These helpers leave the movement loop, stepping and slope decisions to the caller.
+
 ## Contacts and breakage
 
 Each [contact reader](../native/bridge/src/contacts.c) starts with its own unsigned 64-bit cursor set to zero. Retain that cursor between ticks and continue reading while a batch fills the buffer. If the new cursor minus the old cursor exceeds the number of records read, the ring overwrote unread events. Increase event capacity or drain more frequently. Pair-table saturation is a separate loss mechanism.
