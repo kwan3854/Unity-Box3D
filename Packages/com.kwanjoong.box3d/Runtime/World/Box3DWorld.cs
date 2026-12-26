@@ -146,6 +146,20 @@ namespace Box3D
             => new ReadOnlySpan<B3uContactEvent>(_contacts, 0, ReadContacts(ref cursor, _contacts));
 
         /// <summary>
+        /// Reads only sensor Began, Stays and Ended events. Use a separate cursor starting at zero.
+        /// Skipped physical contacts also advance this cursor, even when no sensor events are returned.
+        /// </summary>
+        public unsafe int ReadSensors(ref ulong cursor, Span<B3uContactEvent> destination)
+        {
+            fixed (B3uContactEvent* events = destination)
+            {
+                int count = Native.b3u_world_read_sensors(_id, ref cursor, events, destination.Length);
+                GC.KeepAlive(this);
+                return count;
+            }
+        }
+
+        /// <summary>
         /// Takes the joints that broke since the last call, oldest first. This empties the queue, so give it a single
         /// consumer. The handles are already stale. Use them as keys.
         /// </summary>

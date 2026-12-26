@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+
+- 18 new ABI v1 exports with matching C# bindings. Existing entry points and record layouts are unchanged. Rebuild the native plug-in before using the new calls.
+- World-point forces and impulses, dynamic mass and local inertia overrides, and per-shape surface and filter changes.
+- Live hinge limits, motors and springs, distance ranges for ropes, and reversible body-pair exclusions.
+- Buffered AABB, sphere, capsule and oriented box overlaps, capsule mover casts, collision planes, displacement solving and velocity clipping.
+- Sensor-only contact reads with independent cursors. See the [usage notes](docs/ARCHITECTURE.md#runtime-controls-and-queries-in-020) and [C17 regression suite](native/tests/expansion.c).
+
 ## [0.1.0]
 
 ### Added

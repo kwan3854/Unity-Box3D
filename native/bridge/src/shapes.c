@@ -137,6 +137,7 @@ int32_t b3u_body_add_shape(uint64_t handle, const B3uShapeDesc* d) {
         free(s);
         return 0;
     }
+    s->index = b->shapes ? b->shapes->index + 1 : 0;
     s->next = b->shapes;
     b->shapes = s;
     b->world->stats.shapes++;
@@ -208,4 +209,39 @@ int32_t b3u_world_sweep_all(uint32_t h, B3uVec3 a, B3uVec3 b, float radius, B3uV
     b3Vec3 points[] = {b3Vec3_zero, b3Sub(polar(b), polar(a))};
     b3ShapeProxy proxy = {points, b3LengthSquared(points[1]) > 0 ? 2 : 1, radius};
     return cast(h, a, translation, mask, &proxy, hits, cap);
+}
+
+static Shape* find_shape(uint64_t handle, int index) {
+    Body* b = find_body(handle);
+    Shape* s = b && index >= 0 ? b->shapes : NULL;
+    while (s && s->index > index) {
+        s = s->next;
+    }
+    return s && s->index == index ? s : NULL;
+}
+
+int32_t b3u_shape_set_material(uint64_t handle, int32_t index, float friction, float restitution, uint16_t tag) {
+    Shape* s = find_shape(handle, index);
+    if (!s || !isfinite(friction) || friction < 0 || !isfinite(restitution) || restitution < 0) {
+        return 0;
+    }
+    b3SurfaceMaterial m = b3Shape_GetSurfaceMaterial(s->id);
+    m.friction = friction;
+    m.restitution = restitution;
+    m.userMaterialId = tag;
+    b3Shape_SetSurfaceMaterial(s->id, m);
+    s->tag = tag;
+    return 1;
+}
+
+int32_t b3u_shape_set_filter(uint64_t handle, int32_t index, uint64_t layer, uint64_t mask) {
+    Shape* s = find_shape(handle, index);
+    if (!s) {
+        return 0;
+    }
+    b3Filter filter = b3Shape_GetFilter(s->id);
+    filter.categoryBits = layer;
+    filter.maskBits = mask;
+    b3Shape_SetFilter(s->id, filter, true);
+    return 1;
 }

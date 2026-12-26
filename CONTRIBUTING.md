@@ -30,7 +30,9 @@ arch -arm64 build/macOS/box3d_unity_tests
 arch -x86_64 build/macOS/box3d_unity_tests
 ```
 
-[T1–T5](native/tests/tests.cpp) cover paired replays, alpha regressions and stale handles, force and torque breaks, shapes and queries, and contact delivery. A passing T1 compares the two worlds locally. Compare the **printed hashes** separately across builds. Preserve a failing fixture when changing the engine pin.
+[T1–T5](native/tests/tests.cpp) cover paired replays, alpha regressions and stale handles, force and torque breaks, shapes and queries, and contact delivery. T1 compares the two worlds locally and checks the final hash against the v0.1.0 desktop baseline. Preserve a failing fixture when changing the engine pin.
+
+The [C17 expansion suite](native/tests/expansion.c) calls all 18 additional exports in a 500-tick test after 50 warm-up steps. A Clang ASan build also counts allocator calls during those ticks. To check both slices on Apple silicon, repeat the two commands above with `box3d_unity_expansion`.
 
 ## Run the Unity checks
 

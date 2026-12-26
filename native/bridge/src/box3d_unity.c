@@ -6,6 +6,10 @@ _Static_assert(sizeof(B3uWorldDesc) == 36 && sizeof(B3uWorldStats) == 72 && size
                "ABI v1 world and body layout");
 _Static_assert(sizeof(B3uShapeDesc) == 112 && sizeof(B3uJointDesc) == 104 && sizeof(B3uJointLoad) == 24,
                "ABI v1 desktop layout");
+_Static_assert(sizeof(B3uMassData) == 40 && sizeof(B3uRevoluteSettings) == 44 && sizeof(B3uOverlap) == 16,
+               "v0.2 body, joint and overlap layout");
+_Static_assert(sizeof(B3uMover) == 40 && sizeof(B3uMoverPlane) == 72 && sizeof(B3uPlaneResult) == 16,
+               "v0.2 mover layout");
 _Static_assert(B3_MAX_WORLDS <= 256, "world slot must fit in one byte");
 
 // Never pass a caller-supplied index to Box3D. The generation survives world destruction
@@ -212,8 +216,7 @@ int32_t b3u_body_destroy(uint64_t h) {
     for (int i = 0; i < w->joint_end; i++) {
         Joint* j = w->joints + i;
         if (j->handle && (j->a == b || j->b == b)) {
-            j->handle = 0;
-            w->stats.joints--;
+            forget_joint(j);
         }
     }
     b3DestroyBody(b->id);
@@ -390,4 +393,54 @@ int32_t b3u_world_step_and_read_states(uint32_t h, float dt, int32_t substeps, B
         return 0;
     }
     return b3u_world_read_states(h, out, cap);
+}
+
+int32_t b3u_body_apply_force_at_point(uint64_t h, B3uVec3 force, B3uVec3 point) {
+    Body* b = find_body(h);
+    if (!b || b->type != B3U_DYNAMIC || !valid_vector(force) || !valid_vector(point)) {
+        return 0;
+    }
+    b3Body_ApplyForce(b->id, polar(force), polar(point), true);
+    return 1;
+}
+
+int32_t b3u_body_apply_impulse_at_point(uint64_t h, B3uVec3 impulse, B3uVec3 point) {
+    Body* b = find_body(h);
+    if (!b || b->type != B3U_DYNAMIC || !valid_vector(impulse) || !valid_vector(point)) {
+        return 0;
+    }
+    b3Body_ApplyLinearImpulse(b->id, polar(impulse), polar(point), true);
+    return 1;
+}
+
+int32_t b3u_body_get_mass_data(uint64_t h, B3uMassData* out) {
+    Body* b = find_body(h);
+    if (!b || b->type != B3U_DYNAMIC || !out) {
+        return 0;
+    }
+    b3MassData m = b3Body_GetMassData(b->id);
+    b3Matrix3 i = m.inertia;
+    *out = (B3uMassData){m.mass, unity(m.center), {i.cx.x, i.cy.y, i.cz.z}, {i.cx.y, -i.cx.z, -i.cy.z}};
+    return 1;
+}
+
+int32_t b3u_body_set_mass_data(uint64_t h, const B3uMassData* data) {
+    Body* b = find_body(h);
+    if (!b || b->type != B3U_DYNAMIC || !data || !isfinite(data->mass) || data->mass <= 0 ||
+        !isfinite(1.0f / data->mass) || !valid_vector(data->center) || !valid_vector(data->diagonal) ||
+        !valid_vector(data->off_diagonal)) {
+        return 0;
+    }
+    // S I S reflects just the xz and yz terms. Check positive definiteness and invertibility
+    // in the same precision as Box3D before it updates any state.
+    B3uVec3 d = data->diagonal, o = data->off_diagonal;
+    b3Matrix3 inertia = {{d.x, o.x, -o.y}, {o.x, d.y, -o.z}, {-o.y, -o.z, d.z}};
+    float det = b3Det(inertia);
+    if (d.x <= 0 || d.y <= 0 || d.z <= 0 || d.x * d.y <= o.x * o.x || !isfinite(det) || det <= 0 ||
+        !b3IsValidMatrix3(b3InvertT(inertia))) {
+        return 0;
+    }
+    b3Body_SetAwake(b->id, true);
+    b3Body_SetMassData(b->id, (b3MassData){data->mass, polar(data->center), inertia});
+    return 1;
 }
