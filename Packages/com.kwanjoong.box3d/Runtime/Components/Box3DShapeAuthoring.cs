@@ -42,7 +42,7 @@ namespace Box3D
                 Local = new Pose(Vector3.Scale(shape.Center, scale), Quaternion.Euler(shape.EulerAngles));
                 HalfExtents = Vector3.Scale(shape.Size, size) * 0.5f;
                 Radius = shape.Radius * (shape.Type == Box3DShapeType.Sphere
-                    ? Mathf.Max(size.x, size.y, size.z)
+                    ? Mathf.Max(Mathf.Max(size.x, size.y), size.z)
                     : Mathf.Max(size.x, size.z));
                 HalfHeight = shape.Height * size.y * 0.5f;
                 if (shape.Type == Box3DShapeType.Capsule)
@@ -90,7 +90,11 @@ namespace Box3D
             int[] triangles = Mesh.triangles;
             if (scale.x * scale.y * scale.z < 0f)
             {
-                Array.Reverse(triangles); // Mirroring turns the faces inside out.
+                // Reverse winding within each face while preserving the order of the input faces.
+                for (int i = 0; i < triangles.Length; i += 3)
+                {
+                    (triangles[i], triangles[i + 1]) = (triangles[i + 1], triangles[i]);
+                }
             }
             return world.AddTriangleMesh(body, vertices, triangles, desc);
         }

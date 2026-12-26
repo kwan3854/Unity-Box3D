@@ -23,16 +23,22 @@ Select the two commands for your host. Use verbose CTest output to capture the T
 | Linux | `ctest --test-dir build/Linux -C Release -V` | `build/Linux/box3d_unity_bench` |
 | Windows | `ctest --test-dir build/Windows -C Release -V` | `build/Windows/Release/box3d_unity_bench.exe` |
 
-On Apple silicon with Rosetta and a universal build, run both slices from the same checkout.
-
-```sh
-arch -arm64 build/macOS/box3d_unity_tests
-arch -x86_64 build/macOS/box3d_unity_tests
-```
+On Apple silicon run the arm64 tests locally. Verify the universal file with `lipo -verify_arch arm64 x86_64` and run the Intel slice on a native Intel runner. Check the full export set with `python3 scripts/verify_symbols.py PATH_TO_PLUGIN`. Non-Apple targets use LLVM's `llvm-readobj` and `llvm-nm`.
 
 [T1–T5](native/tests/tests.cpp) cover paired replays, alpha regressions and stale handles, force and torque breaks, shapes and queries, and contact delivery. T1 compares the two worlds locally and checks the final hash against the v0.1.0 desktop baseline. Preserve a failing fixture when changing the engine pin.
 
-The [C17 expansion suite](native/tests/expansion.c) calls all 18 additional exports in a 500-tick test after 50 warm-up steps. A Clang ASan build also counts allocator calls during those ticks. To check both slices on Apple silicon, repeat the two commands above with `box3d_unity_expansion`.
+The [C17 expansion suite](native/tests/expansion.c) calls all 18 additional exports in a 500-tick test after 50 warm-up steps. A Clang ASan build also counts allocator calls during those ticks. Both executables run under CTest.
+
+## Run offline managed checks
+
+With a local .NET SDK, pass the SDK root, Unity Resources directory and absolute path of the built library. Optionally append the absolute path of a separately built v0.1.0 library to test version skew in a fresh process. The script compiles the portable NUnit fixtures and the sandbox simulation with Roslyn. It exercises the real bridge and skips cases requiring the Unity player loop or engine-only quaternion helpers.
+
+```sh
+resources=/Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/Resources
+bash scripts/test-managed.sh /usr/local/share/dotnet "$resources" "$PWD/build/macOS/libbox3d_unity.dylib"
+resources=/Applications/Unity/Hub/Editor/7000.0.0b2/Unity.app/Contents/Resources
+bash scripts/test-managed.sh "$resources/Scripting/DotNetSdk" "$resources" "$PWD/build/macOS/libbox3d_unity.dylib"
+```
 
 ## Run the Unity checks
 

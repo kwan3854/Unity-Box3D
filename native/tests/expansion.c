@@ -1,4 +1,6 @@
 #include "box3d_unity.h"
+#include "layout.h"
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -358,6 +360,206 @@ static void mover(void) {
     puts("Mover fraction, planes, penetration, sliding, push limit and clipping");
 }
 
+static void mesh_sensors(void) {
+    B3uVec3 vertices[] = {V(-1, 0, -1), V(0, 0, 1), V(1, 0, -1)};
+    int32_t indices[] = {0, 1, 2};
+    B3uShapeDesc mesh = cube(), sphere = cube();
+    mesh.type = B3U_MESH;
+    mesh.vertices = vertices;
+    mesh.indices = indices;
+    mesh.vertex_count = mesh.index_count = 3;
+    mesh.sensor = sphere.sensor = 1;
+    sphere.type = B3U_SPHERE;
+    sphere.radius = .4f;
+    for (int order = 0; order < 2; order++) {
+        uint32_t w = world(0, 16, 2);
+        uint64_t cursor = 0;
+        for (int reuse = 0; reuse < 2; reuse++) {
+            uint64_t floor = order ? 0 : box(w, B3U_STATIC, ZERO, mesh);
+            uint64_t ball = box(w, B3U_KINEMATIC, V(0, .2f, 0), sphere);
+            if (order) {
+                floor = box(w, B3U_STATIC, ZERO, mesh);
+            }
+            step(w, 2);
+            B3uPose away = {0};
+            away.position.y = 3;
+            CHECK(b3u_body_place(ball, away));
+            step(w, 2);
+            B3uContactEvent events[4];
+            CHECK(b3u_world_read_sensors(w, &cursor, events, 4) == 3);
+            for (int i = 0; i < 3; i++) {
+                CHECK(events[i].body_a == floor && events[i].body_b == ball && events[i].phase == i);
+            }
+            CHECK(b3u_body_destroy(ball) && b3u_body_destroy(floor));
+        }
+        close_world(w);
+    }
+    puts("Mesh/convex sensor lifecycle in both orders and reused slots");
+}
+
+static void crowded_pairs(void) {
+    B3uWorldDesc d = {0};
+    d.pair_capacity = 1;
+    uint32_t w = b3u_world_create(&d);
+    B3uShapeDesc sensor = cube();
+    sensor.sensor = 1;
+    uint64_t a = box(w, B3U_STATIC, ZERO, sensor);
+    uint64_t ignored = box(w, B3U_KINEMATIC, ZERO, cube());
+    uint64_t eligible = box(w, B3U_KINEMATIC, ZERO, cube());
+    CHECK(b3u_world_set_pair_ignore(w, ignored, a, 1));
+    step(w, 2);
+    uint64_t cursor = 0;
+    B3uContactEvent events[3];
+    CHECK(b3u_world_read_sensors(w, &cursor, events, 3) == 2);
+    CHECK(events[0].body_b == eligible && events[0].phase == B3U_BEGAN);
+    CHECK(events[1].body_b == eligible && events[1].phase == B3U_STAYS);
+    close_world(w);
+
+    w = b3u_world_create(&d);
+    for (int i = 0; i < 5; i++) {
+        box(w, B3U_STATIC, ZERO, cube());
+    }
+    uint64_t compound = box(w, B3U_DYNAMIC, V(0, .99f, 0), cube());
+    B3uShapeDesc part = cube();
+    CHECK(b3u_body_add_shape(compound, &part));
+    CHECK(b3u_world_step(w, 1.f / 60, 4));
+    B3uWorldStats stats;
+    CHECK(b3u_world_get_stats(w, &stats) && stats.touching_pairs == 1 && stats.dropped_pairs == 9);
+    close_world(w);
+    puts("Ignored visitors before cap and exact compound overflow accounting");
+}
+
+static void stationary(void) {
+    for (int mode = 0; mode < 4; ++mode) {
+        uint32_t w = world(0, 8, 2);
+        B3uJointDesc d = {0};
+        d.body_a = box(w, B3U_STATIC, ZERO, cube());
+        d.body_b = box(w, B3U_DYNAMIC, V(0, .99f, 0), cube());
+        d.frame_a.position.y = .99f;
+        d.max_force = mode == 3 ? .01f : 0;
+        uint64_t weld = b3u_joint_create(w, &d);
+        CHECK(weld);
+        if (mode == 1 || mode == 2) {
+            CHECK(b3u_world_set_pair_ignore(w, d.body_a, d.body_b, 1));
+        }
+        step(w, 2);
+        if (mode == 3) {
+            CHECK(b3u_body_add_force(d.body_b, V(0, -1, 0)));
+            step(w, 1);
+            uint64_t broken = 0;
+            CHECK(b3u_world_read_broken_joints(w, &broken, 1) == 1 && broken == weld);
+        } else {
+            if (mode == 1) {
+                CHECK(b3u_world_set_pair_ignore(w, d.body_a, d.body_b, 0));
+                step(w, 1);
+            }
+            CHECK(b3u_joint_destroy(weld));
+            if (mode == 2) {
+                step(w, 1);
+                CHECK(b3u_world_set_pair_ignore(w, d.body_a, d.body_b, 0));
+            }
+        }
+        B3uWorldStats stats;
+        CHECK(b3u_world_get_stats(w, &stats) && !stats.events_written);
+        step(w, 2);
+        uint64_t cursor = 0;
+        B3uContactEvent events[3];
+        CHECK(b3u_world_read_contacts(w, &cursor, events, 3) == 2);
+        CHECK(events[0].phase == B3U_BEGAN && events[1].phase == B3U_STAYS);
+        close_world(w);
+    }
+    puts("Stationary pair recovery after weld, both ignore orders and automatic break");
+}
+
+static void numeric_limits(void) {
+    uint32_t w = world(0, 8, 2);
+    uint64_t b = box(w, B3U_DYNAMIC, ZERO, cube());
+    B3uMassData m = {1, ZERO, V(1e-12f, 1e-12f, 1e-12f), ZERO};
+    CHECK(!b3u_body_set_mass_data(b, &m));
+    m.diagonal = V(1, 1, 1);
+    m.diagonal = V(1e10f, 2e10f, 3e10f);
+    CHECK(b3u_body_set_mass_data(b, &m));
+    CHECK(!b3u_body_set_velocity(b, ZERO, V(10000, 10000, 10000)));
+    m.diagonal = V(FLT_MAX, 1e-8f, 1e-8f);
+    CHECK(!b3u_body_set_mass_data(b, &m));
+    m.diagonal = V(1, 1, 1);
+    m.mass = 1e-9f;
+    CHECK(b3u_body_set_mass_data(b, &m));
+    CHECK(!b3u_world_explode(w, V(-1, 0, 0), 2, 100) && state(b).linear_velocity.x == 0);
+    CHECK(!b3u_body_add_impulse(b, V(2, 0, 0)));
+    m.mass = 1e-30f;
+    CHECK(!b3u_body_set_mass_data(b, &m) && !b3u_body_add_impulse(b, V(1e10f, 0, 0)));
+    m.mass = 1;
+    m.diagonal = V(1e-10f, 1e-10f, 1e-10f);
+    CHECK(b3u_body_set_mass_data(b, &m));
+    CHECK(!b3u_body_apply_impulse_at_point(b, V(0, 1, 0), V(1, 0, 0)));
+    CHECK(!b3u_body_apply_force_at_point(b, V(0, 1, 0), V(1, 0, 0)));
+    CHECK(b3u_body_apply_impulse_at_point(b, V(0, 1e-10f, 0), V(1, 0, 0)));
+    CHECK(fabsf(state(b).angular_velocity.z - 1) < .001f);
+    CHECK(b3u_body_set_velocity(b, ZERO, ZERO));
+    B3uShapeDesc s = cube();
+    s.type = B3U_SPHERE;
+    s.radius = 1e8f;
+    s.density = 1000;
+    CHECK(!b3u_body_add_shape(b, &s));
+    s.radius = 100000;
+    CHECK(!b3u_body_add_shape(b, &s));
+    s.radius = 1000;
+    CHECK(!b3u_body_add_shape(b, &s));
+    CHECK(b3u_body_get_mass_data(b, &m) && m.diagonal.x == 1e-10f);
+    CHECK(!b3u_shape_set_material(b, 0, FLT_MAX, 0, 0) && !b3u_shape_set_material(b, 0, 1, 2, 0));
+    s.radius = .5f;
+    CHECK(b3u_body_add_shape(b, &s) && b3u_shape_set_material(b, 1, 1, 1, UINT16_MAX));
+    CHECK(!b3u_shape_set_material(b, 2, 1, 1, 0));
+    B3uJointDesc d = {0};
+    d.body_a = box(w, B3U_STATIC, ZERO, cube());
+    d.body_b = b;
+    d.type = B3U_DISTANCE;
+    d.length = 100001;
+    CHECK(!b3u_joint_create(w, &d));
+    d.length = .004f;
+    CHECK(!b3u_joint_create(w, &d));
+    d.type = B3U_REVOLUTE;
+    uint64_t hinge = b3u_joint_create(w, &d);
+    B3uRevoluteSettings settings = {0};
+    settings.enable_spring = 1;
+    settings.hertz = FLT_MAX;
+    settings.damping_ratio = 1;
+    settings.target_angle = .5f;
+    settings.max_spring_torque = 500;
+    CHECK(hinge && !b3u_joint_set_revolute(hinge, &settings));
+    settings.hertz = 4;
+    settings.upper_angle = FLT_MAX;
+    CHECK(!b3u_joint_set_revolute(hinge, &settings));
+    step(w, 1);
+    B3uJointLoad load;
+    CHECK(b3u_joint_get_load(hinge, &load) && isfinite(load.torque.z));
+
+    float bad[] = {NAN, INFINITY, -INFINITY, FLT_MAX};
+    for (int i = 0; i < 4; ++i) {
+        CHECK(!b3u_body_add_force(b, V(0, bad[i], 0)));
+        CHECK(!b3u_body_add_torque(b, V(bad[i], 0, 0)));
+        CHECK(!b3u_body_apply_impulse_at_point(b, ZERO, V(bad[i], 0, 0)));
+        CHECK(!b3u_world_explode(w, ZERO, bad[i], 1));
+        m.diagonal.x = bad[i];
+        CHECK(!b3u_body_set_mass_data(b, &m));
+    }
+    B3uMover mover = {ZERO, V(-1e19f, 0, 0), V(1e19f, 0, 0), 1};
+    B3uHit hit;
+    CHECK(!b3u_world_sweep_all(w, mover.a, mover.b, 1, V(0, 0, 1), ALL, &hit, 1));
+    CHECK(b3u_world_cast_mover(w, &mover, ZERO, ALL, 0) == -1);
+    B3uMoverPlane p[2] = {0};
+    CHECK(!b3u_world_collide_mover(w, &mover, ALL, 0, p, 2));
+    p[0].normal = V(1, 0, 0);
+    p[1].normal = V(.70710678f, .70710678f, 0);
+    p[0].push_limit = p[1].push_limit = p[0].offset = p[1].offset = FLT_MAX;
+    p[0].push = 42;
+    B3uPlaneResult r = {ZERO, 99};
+    CHECK(!b3u_solve_planes(ZERO, p, 2, &r) && p[0].push == 42 && r.iterations == 99);
+    close_world(w);
+    puts("Derived mass, moments, motor and mover limits with transactional rejection");
+}
+
 static void stress(void) {
     uint32_t w = world(0, 8, 4);
     uint64_t a = box(w, B3U_STATIC, ZERO, cube());
@@ -442,6 +644,10 @@ int main(void) {
     filtering();
     held_prop();
     mover();
+    mesh_sensors();
+    crowded_pairs();
+    stationary();
+    numeric_limits();
     stress();
     return 0;
 }

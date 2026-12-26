@@ -93,7 +93,12 @@ namespace Box3D
             {
                 return;
             }
-            _transforms.Capture(_world.StepAndReadStates(Time.fixedDeltaTime, _substeps));
+            var states = _world.StepAndReadStates(Time.fixedDeltaTime, _substeps);
+            if (_world.LastStep.IsError)
+            {
+                return;
+            }
+            _transforms.Capture(states);
             if (!_interpolate)
             {
                 _transforms.Apply();

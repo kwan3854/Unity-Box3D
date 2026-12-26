@@ -195,9 +195,59 @@ namespace Box3D.Tests
             orphan.AddComponent<Box3DBodyAuthoring>();
             Object.Destroy(orphan);
 
-            Body("Hollow", Vector3.zero).Shapes = new[] { new Box3DShapeAuthoring { Type = Box3DShapeType.TriangleMesh } };
+            var hollow = Body("Hollow", Vector3.zero);
+            hollow.Shapes = new[]
+            {
+                new Box3DShapeAuthoring { Type = Box3DShapeType.TriangleMesh }, new Box3DShapeAuthoring()
+            };
             LogAssert.Expect(LogType.Error, new Regex("'Hollow', shape 0: InvalidGeometry"));
             _root.SetActive(true);
+            Assert.That(hollow.Handle.IsValid, Is.False);
+            Assert.That(_runner.World.GetStats().Bodies, Is.Zero);
+            Assert.That(_runner.Transforms.Count, Is.Zero);
+        }
+
+        [Test]
+        public void FailedWorldJointReleasesAnchorAndDisposedRunnerNeverSignals()
+        {
+            var joint = Join(Body("Fixed", Vector3.zero, Box3DBodyType.Static), null);
+            LogAssert.Expect(LogType.Error, new Regex("joint on 'Fixed'.*WrongBodyType"));
+            _root.SetActive(true);
+            Assert.That(joint.Handle.IsValid, Is.False);
+            Assert.That(_runner.World.GetStats().Bodies, Is.EqualTo(1));
+            _runner.World.Dispose();
+            _runner.Stepped += _ => Assert.Fail("rejected step");
+            _runner.SendMessage("FixedUpdate");
+        }
+
+        [UnityTest]
+        public IEnumerator ImportedSandboxPreservesAuthoredChildrenAndLighting()
+        {
+            // Samples~ is optional. Resolve its controller only when the sample has been imported.
+            Type type = Type.GetType("Box3D.Samples.Box3DSandboxDemo, Box3D.Samples.PhysicsSandbox");
+            if (type == null)
+            {
+                Assert.Ignore("Import Physics Sandbox to exercise its scene lifecycle.");
+            }
+            var authored = new GameObject("Authored");
+            authored.transform.SetParent(_root.transform);
+            var light = authored.AddComponent<Light>();
+            light.intensity = 3f;
+            var mode = RenderSettings.ambientMode;
+            var sky = RenderSettings.ambientSkyColor;
+            var demo = (Behaviour)_root.AddComponent(type);
+            type.GetField("_sun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(demo, light);
+            _root.SetActive(true);
+            yield return Steps(2);
+            Assert.That(demo.enabled, Is.True);
+            Assert.That(type.GetProperty("TwinsMatch").GetValue(demo), Is.True);
+            demo.enabled = false;
+            yield return null;
+            Assert.That(authored != null && _root.transform.childCount == 1, Is.True);
+            Assert.That(light.intensity, Is.EqualTo(3f).Within(.001f));
+            Assert.That(RenderSettings.ambientMode, Is.EqualTo(mode));
+            Assert.That(RenderSettings.ambientSkyColor, Is.EqualTo(sky));
         }
 
         [UnityTest]

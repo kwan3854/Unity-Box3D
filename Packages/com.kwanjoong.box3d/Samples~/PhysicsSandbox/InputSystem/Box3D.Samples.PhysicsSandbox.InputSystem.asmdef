@@ -1,0 +1,13 @@
+{
+  "name": "Box3D.Samples.PhysicsSandbox.InputSystem",
+  "rootNamespace": "Box3D.Samples",
+  "references": ["Box3D.Samples.PhysicsSandbox", "Unity.InputSystem"],
+  "defineConstraints": ["BOX3D_SAMPLE_INPUT_SYSTEM", "ENABLE_INPUT_SYSTEM"],
+  "versionDefines": [
+    {
+      "name": "com.unity.inputsystem",
+      "expression": "1.0.0",
+      "define": "BOX3D_SAMPLE_INPUT_SYSTEM"
+    }
+  ]
+}

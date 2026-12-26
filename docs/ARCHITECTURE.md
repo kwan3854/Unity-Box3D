@@ -14,7 +14,7 @@ Choose one owner for the fixed tick. A script can create a `Box3DWorld`, check t
 `Box3DWorld` allocates a state array at world creation. Consume the returned `ReadOnlySpan<B3uBodyState>` before the next state read overwrites that array. `Box3DTransformSync.Capture` saves poses for bound transforms. `Apply()` writes the latest poses on the main thread, and `Apply(alpha)` interpolates between the previous and current captures.
 
 1. **Before stepping**, send input on the owning thread. Set kinematic targets for the same `dt` as the upcoming step. Reserve instant placement for teleports. Box3D uses metres, seconds and radians at the bridge.
-2. **Step and read** with `b3u_world_step_and_read_states`. The shim snapshots velocities and poses, guards twist limits, calls the solver, checks the result, records contacts and evaluates joint loads. It then writes states into the supplied buffer. All of this fits in one P/Invoke.
+2. **Step and read** with `b3u_world_step_and_read_states`. The shim snapshots velocities and poses, guards twist limits, calls the solver, checks the result, records contacts and evaluates joint loads. It then writes states into the supplied buffer. A nonempty result takes one P/Invoke. When the returned count is zero, the wrapper checks world liveness to distinguish an empty step from failure. Inspect `LastStep` before consuming the result.
 3. **Apply the returned prefix** to Unity transforms. A state carries a handle, pose, linear and angular velocities and an awake flag. Sleeping bodies are included. Static bodies are omitted. Match by handle because a free slot can be reused.
 4. **Consume events** only where needed. Contact reads and joint-break reads are separate batched calls. Two independent contact readers can follow the same impact, for example to drive damage and sound.
 
@@ -32,9 +32,13 @@ Serialize API calls on one owning thread. `Box3DWorldDesc` defaults to one worke
 | Contact event ring | 8,192 | Readers behind the oldest retained event skip ahead |
 | Broken joint FIFO | Joint capacity | The oldest unread break is discarded and `dropped_breaks` increases |
 
-The raw `B3uWorldDesc` interprets zero capacity as the default and zero workers as serial. Set gravity explicitly there. The C# wrapper accepts positive capacities and worker counts only. The shim preallocates its step and query scratch space at creation. The upstream solver can grow its own storage as contact and island counts change. A managed allocation measurement says nothing about that growth.
+The raw `B3uWorldDesc` interprets zero capacity as the default and zero workers as serial. Set gravity explicitly there. The C# wrapper accepts positive capacities and worker counts only. The shim reserves pair tables and the event ring when creating the world. Contact and sensor scratch grows geometrically during shape addition and is retained until disposal. Exclusions and duplicate removal precede the pair cap. Budget for live shapes and expected event traffic. The maximum event ring alone costs 288 MiB. The upstream solver can grow its own storage as contact and island counts change. A managed allocation measurement says nothing about that growth.
 
 [Native.cs](../Packages/com.kwanjoong.box3d/Runtime/Native.cs) mirrors [box3d_unity.h](../native/bridge/include/box3d_unity.h) with sequential value types and `cdecl` calls. Desktop states occupy 64 bytes, contact events 72 and hits 40. Pin managed buffers only for the duration of a call. No caller pointer survives it. Raw mutations return 1 on success. A read returning zero can mean an empty result or invalid arguments.
+
+Treat `NativeId` as borrowed for serialized raw queries. Keep the owner alive through the call, including `GC.KeepAlive(world)` afterward. Reserve lifetime changes, type changes and object creation for the wrapper. It accepts only full handles it issued. A different world slot gives `ForeignHandle`, an unknown generation in the same slot gives `StaleHandle`. Raw ID-based dispatch cannot synchronize concurrent disposal. Provide aligned, non-overlapping live buffers for the full advertised count.
+
+Both managed state reads overwrite the same array. All cursors using the world-owned contact page share one 256-record buffer. The break FIFO drains into another reusable array. Consume each prefix before the next use of its buffer.
 
 World IDs are 32 bits. Bodies and joints use 64-bit handles with a generation checked on access. Destroying a body invalidates attached joints without producing a break event. Destroying a world releases its remaining shapes, meshes, bodies, joints and workers. Dispose it even on an early return.
 
@@ -53,11 +57,17 @@ Attach multiple shapes to build a compound body. At the raw ABI, set layer and m
 
 The [shape builder](../native/bridge/src/shapes.c) makes a **12-sided cylinder** at unit scale and scales its hull by `(radius, halfHeight, radius)`. This keeps thin faces from disappearing during hull construction. A rolling cylinder can still feel the facets. Hull and static triangle mesh inputs are copied during construction, so the caller can release the arrays immediately.
 
-For rays and sweeps `Box3DWorld` accepts a direction and maximum distance. The C ABI takes their product as the segment translation. Results are nearest first, capped at the supplied buffer length. A capsule sweep takes two world-space cap centres. Equal centres sweep a sphere.
+For rays and sweeps `Box3DWorld` accepts a direction and a positive finite maximum distance. A managed single-hit miss clears the output. The C ABI takes their product as the segment translation. Results are nearest first, capped at the supplied buffer length. A capsule sweep takes two world-space cap centres. Equal centres sweep a sphere.
 
 ## Runtime controls and queries in 0.2.0
 
-The 32 original entry points keep their ABI v1 signatures, layouts and version check. The [18 additions](../native/bridge/include/box3d_unity.h) require a matching 0.2.0 native build. An old library still reports ABI v1 and will be missing those symbols.
+The 32 original entry points keep their ABI v1 signatures, layouts and version check. The [18 additions](../native/bridge/include/box3d_unity.h) ship with 0.2.0 and later. Use matching 0.2.1 binaries for these fixes. Creation probes a v0.2 symbol because 0.1.0 also reports ABI v1. A missing entry point returns `AbiVersionMismatch`, including in the standalone plane helpers.
+
+### Numeric limits
+
+Use metre-scale inputs. The bridge rejects non-finite values, position, velocity, gravity and applied load components outside ±100,000, shape radii and box half-extents below 0.00001 m or above 100 km, and density outside 0–1,000,000 kg/m³. For shape creation and placement, the conservative radius about the body origin must stay below 49,999 m, leaving at least 1 m inside the ±100 km world bounds. Friction is 0–100,000 and restitution 0–1. A zero-density shape contributes no mass. Add shapes before applying manual overrides. Positive movable mass must be between 1e−9 and 1e12 kg, with a positive-definite single-precision tensor above the solver inverse cutoff and both inertia and inverse-inertia diagonal entries at most 1e12. A rejected addition leaves the prior mass and shape indices intact.
+
+Force, torque and impulse checks include the point moment, pending forces and derived speeds, capped at 1e9 in SI units for a one-second step. Large inertia and spin combinations that can overflow the gyroscopic solver are rejected. Kinematic target velocities must fit the input velocity range. Explosions restore pre-blast velocities on unsafe speed. Hinge angles lie within ±π, drive caps are at most 1e12 N·m, and spring coefficients must produce finite solver terms over the supported step range. Monitor `SanitizedBodies` and avoid extreme mass ratios. A valid individual input cannot guarantee convergence for every scene.
 
 ### Bodies and shapes
 
@@ -79,13 +89,13 @@ world.SetRevoluteSettings(hinge, new B3uRevoluteSettings
 world.SetDistanceRange(rope, 0f, 2f);
 ```
 
-The distance setter enables limit rows with spring mode on and zero hertz. This lets a slack rope move freely until a limit engages. Box3D clamps the lower limit to 5 mm even for a zero input. Maximum length must be between 5 mm and 100 km. Equal bounds make a rigid rod at the supplied length. Unconfigured distance joints retain their original rigid behaviour.
+The distance setter enables limit rows with spring mode on and zero hertz. This lets a slack rope move freely until a limit engages. Box3D clamps the lower limit to 5 mm even for a zero input. Maximum length must be between 5 mm and 100 km. Equal bounds make a rigid rod at the supplied length. Use the same 5 mm to 100 km bounds at creation. For a rod, avoid coincident anchors since the solver cannot infer an axis. Create frames with `world.DescribeJoint(a, b, anchorA, anchorB, Quaternion.identity)` using two distinct points. A slack rope may start with coincident anchors. Change ranges only as needed because setters wake the bodies and reset accumulated impulses.
 
 ### Overlaps, sensors and movers
 
-`OverlapAABB(min, max, ...)` reports broad-phase candidates, which can include near misses. Use `OverlapBox(center, halfExtents, rotation, ...)` for an exact box check. Sphere and capsule overlaps also test geometry. Each result identifies a shape, so compounds may return several hits. Results include sensors and use tree traversal order. Supply a reusable span and consume only the returned prefix. A full buffer may indicate truncation. All four queries and both mover calls use the query mask against shape layers and skip shapes with a zero collision mask. The optional ignored handle excludes all shapes of that exact body.
+`OverlapAABB(min, max, ...)` reports broad-phase candidates, which can include near misses. Use `OverlapBox(center, halfExtents, rotation, ...)` for a narrow-phase check within Box3D tolerance. Sphere and capsule overlaps use this tolerance too. Each result identifies a shape, so compounds may return several hits. Results include sensors and use tree traversal order. Supply a reusable span and consume only the returned prefix. A full buffer may indicate truncation. All four queries and both mover calls use the query mask against shape layers and skip shapes with a zero collision mask. The optional ignored handle excludes all shapes of that exact body.
 
-`ReadSensors(ref cursor, events)` scans the existing contact ring with a separate cursor. It advances over physical contacts even when the return count is zero. The same ring capacity and overrun rules apply, so cursor distance includes skipped records.
+`ReadSensors(ref cursor, events)` scans the existing contact ring with a separate cursor. It advances over physical contacts even when the return count is zero. Cursor distance includes skipped records. Before reading, compare the cursor with `written > capacity ? written - capacity : 0` using a snapshot of `EventsWritten` between steps. A smaller cursor indicates loss. Reset it to zero for each new world.
 
 A `B3uMover` holds a world origin, cap centre offsets A and B in world axes, and a positive radius. Movers skip sensors. `CastMover` returns a fraction of the requested translation and ignores initial overlap. Use `CollideMover` for touching planes. The point is relative to the mover origin. The pinned engine can omit deep overlaps where the capsule axis penetrates a hull. Keep the last valid pose for recovery.
 
@@ -100,11 +110,13 @@ if (Box3DWorld.SolvePlanes(desiredDelta, planes).TryGetValue(out var solved))
 }
 ```
 
-Solve and clip accept at most `Native.MaxMoverPlanes` (256) planes using bounded native stack storage. The solver writes each plane's push in place. Clip removes inward velocity only for positive pushes with `ClipVelocity` enabled. Lower the default `PushLimit` from `float.MaxValue` and disable clipping for a soft surface. These helpers leave the movement loop, stepping and slope decisions to the caller.
+Managed `CollideMover` returns at most 256 planes. Reaching the buffer size or 256 can mean truncation. The engine also caps each individual shape at 64 planes. Raw `b3u_world_collide_mover` accepts larger buffers for callers reducing their own candidate set. Ray and sweep ties are unspecified. Overlaps and planes arrive in tree order. For repeatable selection, gather a complete set and order it by stable gameplay IDs and shape, child and triangle indices before solving. Mesh triangle indices refer to the rebuilt mesh. Sorting a truncated prefix cannot restore missing contacts.
+
+Solve and clip accept at most `Native.MaxMoverPlanes` (256) planes using bounded native stack storage. The solver runs up to 20 ordered sweeps and writes each push only after all results pass validation. Clip runs one pass in the same order. A later projection can restore inward velocity against an earlier plane. Clip removes inward velocity only for positive pushes with `ClipVelocity` enabled. Lower the default `PushLimit` from `float.MaxValue` and disable clipping for a soft surface. These helpers leave the movement loop, stepping and slope decisions to the caller.
 
 ## Contacts and breakage
 
-Each [contact reader](../native/bridge/src/contacts.c) starts with its own unsigned 64-bit cursor set to zero. Retain that cursor between ticks and continue reading while a batch fills the buffer. If the new cursor minus the old cursor exceeds the number of records read, the ring overwrote unread events. Increase event capacity or drain more frequently. Pair-table saturation is a separate loss mechanism.
+Each [contact reader](../native/bridge/src/contacts.c) starts with its own unsigned 64-bit cursor set to zero. Retain that cursor between ticks and continue reading while a batch fills the buffer. For unfiltered reads only, if the new cursor minus the old cursor exceeds the number of records read, the ring overwrote unread events. Increase event capacity or drain more frequently. Pair-table saturation is a separate loss mechanism.
 
 - **Began / Stays** summarize one shape pair. The strongest point supplies the position and A-to-B normal. Approach speed and tangential slip use pre-step velocities at that point. Impulse sums normal impulses across the pair. Resting contacts asleep through the step report zero impulse.
 - **Ended** retains the last position, normal, handles and material tags. Speeds and impulse reset to zero. A handle can already be stale.

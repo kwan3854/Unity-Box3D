@@ -38,6 +38,7 @@ namespace Box3D.Samples
         private static readonly Vector3 BarrelStart = new Vector3(-8.6f, 5.35f, 0f);
 
         private readonly List<Part> _parts = new List<Part>();
+        private readonly Box3DBodyHandle[] _planks = new Box3DBodyHandle[PlankCount];
         private readonly Box3DBodyHandle[] _barrels = new Box3DBodyHandle[BarrelCount];
         private readonly Box3DJointHandle[] _seams = new Box3DJointHandle[PlankCount + 1];
 
@@ -45,12 +46,25 @@ namespace Box3D.Samples
         {
             World = new Box3DWorld(new Box3DWorldDesc { BodyCapacity = 64, JointCapacity = 16 });
 
-            Block(new Vector3(0f, -0.5f, 0f), new Vector3(60f, 0.5f, 60f), Surface.Ground);
-            Block(new Vector3(-5.5f, DeckHeight * 0.5f, 0f), new Vector3(2f, DeckHeight * 0.5f, 1.25f), Surface.Stone);
-            Block(new Vector3(7f, DeckHeight * 0.5f, 0f), new Vector3(3.5f, DeckHeight * 0.5f, 1.25f), Surface.Stone);
-            Block(new Vector3(-7.4f, 3.7f, 0f), new Vector3(2.4f, 0.12f, 1.25f), Surface.Stone, Quaternion.Euler(0f, 0f, -28f));
+            try
+            {
+                Build();
+            }
+            catch
+            {
+                World.Dispose();
+                throw;
+            }
+        }
 
-            BuildBridge();
+        private void Build()
+        {
+            Block(new Vector3(0f, -0.5f, 0f), new Vector3(60f, 0.5f, 60f), Surface.Ground);
+            var left = Block(new Vector3(-5.5f, DeckHeight * 0.5f, 0f), new Vector3(2f, DeckHeight * 0.5f, 1.25f), Surface.Stone);
+            var right = Block(new Vector3(7f, DeckHeight * 0.5f, 0f), new Vector3(3.5f, DeckHeight * 0.5f, 1.25f), Surface.Stone);
+            Block(new Vector3(-7.4f, 3.7f, 0f), new Vector3(2.4f, 0.12f, 1.25f), Surface.Stone, Rotation(Vector3.forward, -28f));
+
+            BuildBridge(left, right);
             for (int row = 0; row < 5; row++)
             {
                 for (int i = 0; i < 5 - row; i++)
@@ -69,24 +83,34 @@ namespace Box3D.Samples
         public Box3DWorld World { get; }
         public IReadOnlyList<Part> Parts => _parts;
         public ReadOnlySpan<Box3DJointHandle> Seams => _seams;
+        public ReadOnlySpan<Box3DBodyHandle> Planks => _planks;
+        public Box3DBodyHandle Teleported { get; private set; }
         public int StepCount { get; private set; }
         public bool IsFinished => StepCount >= StepsPerRun;
 
         /// <summary>One fixed step. No allocation, and one native call for the step and all states.</summary>
         public ReadOnlySpan<B3uBodyState> Step(float dt)
         {
+            Teleported = default;
             int barrel = StepCount / StepsPerBarrel;
             if (StepCount % StepsPerBarrel == 50 && barrel < BarrelCount)
             {
-                World.Place(_barrels[barrel], BarrelStart, BarrelRotation);
-                World.SetVelocity(_barrels[barrel], Vector3.right);
+                Teleported = _barrels[barrel];
+                Require(World.Place(Teleported, BarrelStart, BarrelRotation));
+                Require(World.SetVelocity(Teleported, Vector3.right));
             }
             if (StepCount == FinaleStep)
             {
                 Blast(new Vector3(7.8f, DeckHeight, 0.6f));
             }
+            var states = World.StepAndReadStates(dt);
+            Require(World.LastStep);
+            if (states.IsEmpty)
+            {
+                throw new InvalidOperationException("The sandbox has no moving bodies.");
+            }
             StepCount++;
-            return World.StepAndReadStates(dt);
+            return states;
         }
 
         /// <summary>Kicks the body in a slot. Both twins create bodies in the same order, so slots agree and handles do not.</summary>
@@ -96,30 +120,43 @@ namespace Box3D.Samples
             {
                 if (part.Body.Slot == slot && !part.IsStatic)
                 {
-                    World.SetVelocity(part.Body, velocity);
+                    Require(World.SetVelocity(part.Body, velocity));
                 }
             }
         }
 
-        public void Blast(Vector3 position) => World.Explode(position, 3.5f, 220f);
+        public void Blast(Vector3 position) => Require(World.Explode(position, 3.5f, 220f));
+
+        internal static void Require(Box3DResult result)
+        {
+            if (result.IsError)
+            {
+                throw new InvalidOperationException("Box3D sandbox failed with " + result.Error);
+            }
+        }
+
+        private static T Require<T>(Box3DResult<T> result)
+        {
+            Require(result.ToResult());
+            return result.Value;
+        }
 
         public void Dispose() => World.Dispose();
 
         // Planks welded end to end. Each seam breaks on its own once it carries more than SeamStrength.
-        private void BuildBridge()
+        private void BuildBridge(Box3DBodyHandle previous, Box3DBodyHandle right)
         {
             const float left = -3.5f;
             var plank = new Vector3(0.49f, 0.07f, 1f);
-            Box3DBodyHandle previous = _parts[1].Body;
             for (int i = 0; i <= PlankCount; i++)
             {
                 Box3DBodyHandle next = i < PlankCount
-                    ? Block(new Vector3(left + 0.5f + i, DeckHeight - plank.y, 0f), plank, Surface.Wood, density: 200f)
-                    : _parts[2].Body;
+                    ? _planks[i] = Block(new Vector3(left + 0.5f + i, DeckHeight - plank.y, 0f), plank, Surface.Wood, density: 200f)
+                    : right;
                 var anchor = new Vector3(left + i, DeckHeight - plank.y, 0f);
-                Box3DJointDesc seam = World.DescribeJoint(previous, next, anchor).Value;
+                Box3DJointDesc seam = Require(World.DescribeJoint(previous, next, anchor));
                 seam.MaxForce = SeamStrength;
-                _seams[i] = World.CreateWeldJoint(seam).Value;
+                _seams[i] = Require(World.CreateWeldJoint(seam));
                 previous = next;
             }
         }
@@ -128,22 +165,30 @@ namespace Box3D.Samples
             float density = 0f)
         {
             bool isStatic = density == 0f;
-            Box3DBodyHandle body = World.CreateBody(isStatic
+            Box3DBodyHandle body = Require(World.CreateBody(isStatic
                 ? Box3DBodyDesc.Static(position, rotation)
-                : Box3DBodyDesc.Dynamic(position, rotation)).Value;
-            World.AddBox(body, halfSize, new Box3DShapeDesc { Density = density, MaterialTag = (ushort)surface });
+                : Box3DBodyDesc.Dynamic(position, rotation)));
+            Require(World.AddBox(body, halfSize, new Box3DShapeDesc { Density = density, MaterialTag = (ushort)surface }));
             _parts.Add(new Part(body, surface, halfSize, false, isStatic));
             return body;
         }
 
-        private static readonly Quaternion BarrelRotation = Quaternion.Euler(90f, 0f, 0f); // local Y, the axis, along Z
+        // Keep the simulation runnable outside the player. Both axes supplied here are unit vectors.
+        private static Quaternion Rotation(Vector3 axis, float degrees)
+        {
+            double halfAngle = degrees * Math.PI / 360;
+            Vector3 v = axis * (float)Math.Sin(halfAngle);
+            return new Quaternion(v.x, v.y, v.z, (float)Math.Cos(halfAngle));
+        }
+
+        private static readonly Quaternion BarrelRotation = Rotation(Vector3.right, 90f); // local Y, the axis, along Z
 
         private Box3DBodyHandle Barrel(Vector3 position, float density)
         {
             const float radius = 0.45f, halfWidth = 0.7f;
-            Box3DBodyHandle body = World.CreateBody(Box3DBodyDesc.Dynamic(position, BarrelRotation)).Value;
-            World.AddCylinderHull(body, radius, halfWidth,
-                new Box3DShapeDesc { Density = density, Friction = 0.8f, MaterialTag = (ushort)Surface.Metal });
+            Box3DBodyHandle body = Require(World.CreateBody(Box3DBodyDesc.Dynamic(position, BarrelRotation)));
+            Require(World.AddCylinderHull(body, radius, halfWidth,
+                new Box3DShapeDesc { Density = density, Friction = 0.8f, MaterialTag = (ushort)Surface.Metal }));
             _parts.Add(new Part(body, Surface.Metal, new Vector3(radius, halfWidth, radius), true, false));
             return body;
         }

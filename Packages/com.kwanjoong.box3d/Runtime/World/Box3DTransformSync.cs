@@ -112,13 +112,17 @@ namespace Box3D
             for (int slot = 0; slot < _end; slot++)
             {
                 ref Entry entry = ref _entries[slot];
-                if (entry.Settled || !entry.Body.IsValid)
+                if (!entry.Body.IsValid)
                 {
                     continue;
                 }
-                if (entry.Target == null)
+                if (entry.Target == null || !_world.Owns(entry.Body))
                 {
-                    Remove(slot); // the GameObject was destroyed
+                    Remove(slot);
+                    continue;
+                }
+                if (entry.Settled)
+                {
                     continue;
                 }
                 entry.Settled = alpha == 1f || Same(entry.Previous, entry.Current);

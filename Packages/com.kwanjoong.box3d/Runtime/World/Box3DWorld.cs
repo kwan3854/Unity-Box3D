@@ -8,8 +8,9 @@ namespace Box3D
     /// One native simulation. A plain C# object: create it, step it from wherever you drive your simulation, dispose it.
     /// </summary>
     /// <remarks>
-    /// <para>Call it from one thread at a time. Stepping, reading and querying allocate nothing and never throw. Spans
-    /// returned by the world are views of its own buffers and stay valid until the same method runs again.</para>
+    /// <para>Serialize calls, including disposal. Both state readers share one buffer. All consumers of
+    /// ReadContacts(ref cursor) share one page. ReadBrokenJoints drains into its own reusable buffer.
+    /// Finish reading or copy each prefix before the next call that uses that buffer.</para>
     /// <para>After <see cref="Dispose"/> every call fails with <see cref="Box3DError.WorldDisposed"/> or returns an empty
     /// result. A forgotten world is released by its finalizer, and in the Editor also before a domain reload and when
     /// Play Mode ends.</para>
@@ -29,6 +30,8 @@ namespace Box3D
         private readonly B3uBodyState[] _states;
         private readonly B3uContactEvent[] _contacts = new B3uContactEvent[ContactPageSize];
         private readonly Box3DJointHandle[] _broken;
+        private readonly Box3DBodyHandle[] _issuedBodies;
+        private readonly Box3DJointHandle[] _issuedJoints;
         private readonly Box3DBodyType[] _types; // by body slot, to explain a rejected call
 #if UNITY_EDITOR
         private readonly EditorGuard? _guard;
@@ -42,6 +45,8 @@ namespace Box3D
         {
             _id = id; // First, so the finalizer covers a failed allocation below.
             _states = new B3uBodyState[desc.BodyCapacity];
+            _issuedBodies = new Box3DBodyHandle[desc.BodyCapacity];
+            _issuedJoints = new Box3DJointHandle[desc.JointCapacity];
             _types = new Box3DBodyType[desc.BodyCapacity];
             _broken = new Box3DJointHandle[desc.JointCapacity];
 #if UNITY_EDITOR
@@ -61,7 +66,8 @@ namespace Box3D
             return error == Box3DError.None ? new Box3DWorld(id, desc) : Box3DResult<Box3DWorld>.Fail(error);
         }
 
-        /// <summary>The raw world id for calls into <see cref="Native"/>. Zero once disposed.</summary>
+        /// <summary>Borrowed ID for serialized raw queries. Leave lifetime, type changes and handle creation
+        /// to this wrapper. Keep the owner alive for the entire raw call. Zero once disposed.</summary>
         public uint NativeId => _id;
 
         public bool IsDisposed => _id == 0;
@@ -93,12 +99,12 @@ namespace Box3D
         /// <param name="substeps">Solver substeps, 1 to 128. Four suits 50 to 60 Hz.</param>
         public Box3DResult Step(float dt, int substeps = 4)
         {
-            RecordStep(Native.b3u_world_step(_id, dt, substeps) != 0, dt, substeps);
+            RecordStep(Native.b3u_world_step(_id, dt, substeps) != 0, dt, substeps, combined: false);
             return LastStep;
         }
 
         /// <summary>
-        /// Advances the simulation and copies the state of every kinematic and dynamic body back, in one native call.
+        /// Advances the simulation and copies the state of every kinematic and dynamic body back, in one native call when nonempty. An empty result requires a liveness check.
         /// Sleeping bodies are included. The order is stable while bodies live.
         /// </summary>
         /// <inheritdoc cref="Step"/>
@@ -108,7 +114,7 @@ namespace Box3D
             {
                 _stateCount = Native.b3u_world_step_and_read_states(_id, dt, substeps, states, _states.Length);
             }
-            RecordStep(_stateCount > 0, dt, substeps);
+            RecordStep(_stateCount > 0, dt, substeps, combined: true);
             return States;
         }
 
@@ -119,6 +125,7 @@ namespace Box3D
             {
                 _stateCount = Native.b3u_world_read_states(_id, states, _states.Length);
             }
+            GC.KeepAlive(this);
             return States;
         }
 
@@ -168,6 +175,7 @@ namespace Box3D
             fixed (Box3DJointHandle* handles = _broken)
             {
                 int count = Native.b3u_world_read_broken_joints(_id, (ulong*)handles, _broken.Length);
+                GC.KeepAlive(this);
                 return new ReadOnlySpan<Box3DJointHandle>(_broken, 0, count);
             }
         }
@@ -175,33 +183,48 @@ namespace Box3D
         /// <summary>Counters for profiling and capacity tuning. All zero once disposed.</summary>
         public B3uWorldStats GetStats()
         {
-            Native.b3u_world_get_stats(_id, out B3uWorldStats stats);
+            bool ok = Native.b3u_world_get_stats(_id, out B3uWorldStats stats) != 0;
             GC.KeepAlive(this);
-            return stats;
+            return ok ? stats : default;
         }
 
         /// <summary>Changes gravity. Sleeping bodies keep sleeping until something wakes them.</summary>
         public Box3DResult SetGravity(Vector3 gravity)
-            => Native.b3u_world_set_gravity(_id, gravity) != 0 ? Box3DResult.Ok : WorldError(Box3DError.InvalidArgument);
+            => WorldMutation(Native.b3u_world_set_gravity(_id, gravity) != 0);
 
         /// <summary>Pushes every dynamic body in range away from a point.</summary>
         /// <param name="impulsePerArea">N·s per square metre of exposed surface. Negative values pull.</param>
         public Box3DResult Explode(Vector3 position, float radius, float impulsePerArea)
-            => Native.b3u_world_explode(_id, position, radius, impulsePerArea) != 0
-                ? Box3DResult.Ok
-                : WorldError(Box3DError.InvalidArgument);
+            => WorldMutation(Native.b3u_world_explode(_id, position, radius, impulsePerArea) != 0);
 
-        private void RecordStep(bool stepped, float dt, int substeps)
+        private Box3DResult WorldMutation(bool ok)
+        {
+            GC.KeepAlive(this);
+            return ok ? Box3DResult.Ok : WorldError(Box3DError.InvalidArgument);
+        }
+
+        private void RecordStep(bool stepped, float dt, int substeps, bool combined)
         {
             bool valid = dt >= 1e-6f && dt <= 1f && substeps >= 1 && substeps <= 128;
-            _lastStep = stepped || (_id != 0 && valid) ? Box3DError.None : WorldError(Box3DError.InvalidArgument);
+            // A successful combined step can return zero for an empty or static-only world.
+            bool live = stepped || (_id != 0 && Native.b3u_world_get_stats(_id, out _) != 0);
+            _lastStep = !live ? Box3DError.WorldDisposed :
+                stepped || (combined && valid) ? Box3DError.None : Box3DError.InvalidArgument;
+            GC.KeepAlive(this);
         }
 
         private Box3DError WorldError(Box3DError otherwise) => _id == 0 ? Box3DError.WorldDisposed : otherwise;
 
         // The bridge writes the world slot into bits 16 to 23 of every handle. Body and joint calls take no world, so
         // without this check a handle from another world would act on that world.
-        private bool Owns(ulong handle) => _id != 0 && (((uint)(handle >> 16) ^ _id) & 0xFF) == 0;
+        private bool SameWorldSlot(ulong handle) => _id != 0 && (((uint)(handle >> 16) ^ _id) & 0xFF) == 0;
+
+        // The native world slot can be reused. Match the entire issued generation before dispatch.
+        internal bool Owns(Box3DBodyHandle body)
+            => _id != 0 && body.IsValid && body.Slot < _issuedBodies.Length && _issuedBodies[body.Slot] == body;
+
+        private bool Owns(Box3DJointHandle joint)
+            => _id != 0 && joint.IsValid && joint.Slot < _issuedJoints.Length && _issuedJoints[joint.Slot] == joint;
 
         private static uint OpenOrThrow(in Box3DWorldDesc desc)
         {
@@ -224,7 +247,8 @@ namespace Box3D
             }
             try
             {
-                if (Native.b3u_abi_version() != Native.AbiVersion)
+                // v0.1 also reports ABI 1. A null handle probes v0.2 without creating a world.
+                if (Native.b3u_abi_version() != Native.AbiVersion || Native.b3u_body_get_mass_data(0, out _) != 0)
                 {
                     return Box3DError.AbiVersionMismatch;
                 }
@@ -243,12 +267,17 @@ namespace Box3D
                 }
                 return id != 0 ? Box3DError.None : Box3DError.CapacityExceeded;
             }
-            catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException ||
-                                      e is BadImageFormatException)
+            catch (Exception e) when (IsLoadFailure(e))
             {
-                return Box3DError.NativeLibraryMissing;
+                return LoadError(e);
             }
         }
+
+        private static bool IsLoadFailure(Exception e)
+            => e is EntryPointNotFoundException || e is DllNotFoundException || e is BadImageFormatException;
+
+        private static Box3DError LoadError(Exception e)
+            => e is EntryPointNotFoundException ? Box3DError.AbiVersionMismatch : Box3DError.NativeLibraryMissing;
 
         private void Close()
         {
@@ -262,8 +291,9 @@ namespace Box3D
             }
         }
 
-        // Matches the bridge, which also rejects vectors whose squared length overflows.
-        private static bool IsFinite(Vector3 v) => v.sqrMagnitude <= float.MaxValue;
+        private const float MaxComponent = 100000f;
+        private static bool IsFinite(Vector3 v)
+            => Math.Abs(v.x) <= MaxComponent && Math.Abs(v.y) <= MaxComponent && Math.Abs(v.z) <= MaxComponent;
 
 #if UNITY_EDITOR
         /// <summary>

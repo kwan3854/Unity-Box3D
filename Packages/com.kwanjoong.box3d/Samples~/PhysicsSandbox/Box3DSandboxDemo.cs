@@ -6,7 +6,7 @@ namespace Box3D.Samples
 {
     /// <summary>
     /// The view of <see cref="SandboxSimulation"/>. Click a body to kick it, or right-click anywhere for a blast. The
-    /// running demo allocates nothing. Only the rebuild every 30 seconds does.
+    /// stage is rebuilt every 1,500 fixed steps.
     /// </summary>
     public sealed class Box3DSandboxDemo : MonoBehaviour
     {
@@ -25,7 +25,10 @@ namespace Box3D.Samples
         private SandboxSimulation _live, _twin;
         private Box3DTransformSync _sync;
         private SandboxLook _look;
-        private Transform _stage;
+        private Transform _generated, _stage;
+        private Renderer _lamp;
+        private Material _originalLamp;
+        private bool? _painted;
         private ulong _contactCursor;
         private readonly B3uContactEvent[] _contacts = new B3uContactEvent[64];
         private readonly B3uHit[] _probeHits = new B3uHit[4];
@@ -43,39 +46,87 @@ namespace Box3D.Samples
 
         private void OnEnable()
         {
-            _look = new SandboxLook(_baseMaterial);
+            try
+            {
+                Initialize();
+            }
+            catch (Exception error)
+            {
+                Fail(error);
+            }
+        }
+
+        private void Fail(Exception error)
+        {
+            TwinsMatch = false;
+            enabled = false; // OnDisable also cleans up partial initialization.
+            Debug.LogException(error, this);
+        }
+
+        private void Initialize()
+        {
+            _generated = new GameObject("Box3D generated").transform;
+            _generated.SetParent(transform, false);
+            _lamp = _twinLamp != null ? _twinLamp.GetComponent<Renderer>() : null;
+            _originalLamp = _lamp != null ? _lamp.sharedMaterial : null;
+            _look = new SandboxLook();
+            _look.Initialize(_baseMaterial);
             if (_sun != null)
             {
-                SandboxLook.Illuminate(_sun);
+                _look.Illuminate(_sun);
             }
             for (int i = 0; i < VoiceCount; i++)
             {
-                var spark = _look.Create("Spark " + i, SandboxLook.Shape.Ball, SandboxLook.Tint.Accent, transform);
+                var spark = _look.Create("Spark " + i, SandboxLook.Shape.Ball, SandboxLook.Tint.Accent, _generated);
                 spark.localScale = Vector3.zero;
                 _sparks[i] = spark;
                 _voices[i] = spark.gameObject.AddComponent<AudioSource>();
                 _voices[i].playOnAwake = false;
                 _voices[i].spatialBlend = 0.5f;
             }
-            _probe = _look.Create("Probe", SandboxLook.Shape.Ball, SandboxLook.Tint.Ink, transform);
+            _probe = _look.Create("Probe", SandboxLook.Shape.Ball, SandboxLook.Tint.Ink, _generated);
             _probe.localScale = Vector3.one * (2f * ProbeRadius);
-            _beam = _look.Create("Beam", SandboxLook.Shape.Block, SandboxLook.Tint.Ink, transform);
-            Restart();
+            _beam = _look.Create("Beam", SandboxLook.Shape.Block, SandboxLook.Tint.Ink, _generated);
+            Rebuild();
         }
 
         private void OnDisable()
         {
             _live?.Dispose();
             _twin?.Dispose();
-            _look.Dispose();
-            foreach (Transform child in transform)
+            _live = _twin = null;
+            if (_lamp != null)
             {
-                Destroy(child.gameObject);
+                _lamp.sharedMaterial = _originalLamp;
             }
+            _painted = null;
+            if (_generated != null)
+            {
+                Destroy(_generated.gameObject);
+            }
+            _generated = _stage = null;
+            _look?.Dispose();
+            _look = null;
         }
 
         /// <summary>Rebuilds both simulations and the stage.</summary>
         public void Restart()
+        {
+            if (!isActiveAndEnabled)
+            {
+                return;
+            }
+            try
+            {
+                Rebuild();
+            }
+            catch (Exception error)
+            {
+                Fail(error);
+            }
+        }
+
+        private void Rebuild()
         {
             _live?.Dispose();
             _twin?.Dispose();
@@ -91,7 +142,7 @@ namespace Box3D.Samples
             TwinsMatch = true;
 
             _stage = new GameObject("Stage").transform;
-            _stage.SetParent(transform, false);
+            _stage.SetParent(_generated, false);
             for (int i = 0; i < _live.Parts.Count; i++)
             {
                 SandboxSimulation.Part part = _live.Parts[i];
@@ -99,7 +150,7 @@ namespace Box3D.Samples
                 Transform view = _look.Create(part.Surface + " " + i,
                     part.IsBarrel ? SandboxLook.Shape.Barrel : SandboxLook.Shape.Block, tint, _stage);
                 view.localScale = part.HalfSize * 2f;
-                _sync.Bind(part.Body, view);
+                SandboxSimulation.Require(_sync.Bind(part.Body, view));
             }
             ReadOnlySpan<Box3DJointHandle> seams = _live.Seams;
             _seams = new Renderer[seams.Length];
@@ -113,12 +164,28 @@ namespace Box3D.Samples
 
         private void FixedUpdate()
         {
+            try
+            {
+                Tick();
+            }
+            catch (Exception error)
+            {
+                Fail(error);
+            }
+        }
+
+        private void Tick()
+        {
             if (_live.IsFinished)
             {
-                Restart();
+                Rebuild();
             }
             ReadOnlySpan<B3uBodyState> states = _live.Step(Time.fixedDeltaTime);
             TwinsMatch &= SameBytes(states, _twin.Step(Time.fixedDeltaTime));
+            if (_live.Teleported.IsValid)
+            {
+                SandboxSimulation.Require(_sync.Snap(_live.Teleported));
+            }
             _sync.Capture(states);
 
             PlayImpacts();
@@ -135,9 +202,10 @@ namespace Box3D.Samples
             {
                 _sparks[i].localScale *= shrink;
             }
-            if (_twinLamp != null)
+            if (_lamp != null && _painted != TwinsMatch)
             {
-                _look.Paint(_twinLamp, TwinsMatch ? SandboxLook.Tint.Good : SandboxLook.Tint.Accent);
+                _painted = TwinsMatch;
+                _look.Paint(_lamp, TwinsMatch ? SandboxLook.Tint.Good : SandboxLook.Tint.Accent);
             }
 
             if (_camera != null && SandboxInput.TryGetPress(out Vector2 pointer, out bool blast))
@@ -202,7 +270,10 @@ namespace Box3D.Samples
                 if (holds)
                 {
                     int plank = Mathf.Min(i, joints.Length - 2); // the last seam belongs to the plank on its left
-                    _live.World.TryGetState(_live.Parts[4 + plank].Body, out B3uBodyState state);
+                    if (!_live.World.TryGetState(_live.Planks[plank], out B3uBodyState state))
+                    {
+                        throw new InvalidOperationException("Missing sandbox plank.");
+                    }
                     Vector3 edge = Vector3.right * (i == plank ? -0.5f : 0.5f);
                     _seams[i].transform.SetPositionAndRotation(state.Pose.position + state.Pose.rotation * edge, state.Pose.rotation);
                     _look.Heat(_seams[i], load.Force.magnitude / SandboxSimulation.SeamStrength);

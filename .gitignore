@@ -20,3 +20,4 @@ Packages/com.kwanjoong.box3d/Runtime/Plugins/**/*.so
 Packages/com.kwanjoong.box3d/Runtime/Plugins/**/*.so.meta
 Packages/com.kwanjoong.box3d/Runtime/Plugins/**/*.dll.meta
 *.tgz
+__pycache__/

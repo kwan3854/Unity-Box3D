@@ -89,7 +89,7 @@ namespace Box3D
             var body = GetComponent<Box3DBodyAuthoring>();
             Box3DBodyHandle self = body.Handle; // Creates the body if its own OnEnable has not run yet.
             _world = body.World;
-            if (_world == null)
+            if (_world == null || !self.IsValid)
             {
                 return;
             }
@@ -100,12 +100,23 @@ namespace Box3D
             }
             else
             {
-                other = _worldAnchor = _world.CreateBody(Box3DBodyDesc.Static(WorldAnchor)).Value;
+                var anchor = _world.CreateBody(Box3DBodyDesc.Static(WorldAnchor));
+                if (!anchor.TryGetValue(out _worldAnchor))
+                {
+                    Debug.LogError("Box3D world anchor on '" + name + "' failed: " + anchor.Error + ".", this);
+                    return;
+                }
+                other = _worldAnchor;
             }
 
             Box3DResult<Box3DJointHandle> joint = Create(_world, other, self);
             if (!joint.TryGetValue(out _handle))
             {
+                if (_worldAnchor.IsValid)
+                {
+                    _world.DestroyBody(_worldAnchor);
+                    _worldAnchor = default;
+                }
                 Debug.LogError("Box3D joint on '" + name + "' could not be created: " + joint.Error + ".", this);
             }
         }
@@ -124,7 +135,8 @@ namespace Box3D
 
         private Box3DResult<Box3DJointHandle> Create(Box3DWorld world, Box3DBodyHandle other, Box3DBodyHandle self)
         {
-            Box3DResult<Box3DJointDesc> frames = world.DescribeJoint(other, self, WorldAnchor, WorldFrame);
+            Vector3 far = _type == Box3DJointType.Distance ? WorldConnectedAnchor : WorldAnchor;
+            Box3DResult<Box3DJointDesc> frames = world.DescribeJoint(other, self, far, WorldAnchor, WorldFrame);
             if (!frames.TryGetValue(out Box3DJointDesc desc))
             {
                 return frames.Error;
@@ -142,11 +154,8 @@ namespace Box3D
                     return _limitTwist
                         ? world.CreateSphericalJoint(desc, _twistRange.x * Mathf.Deg2Rad, _twistRange.y * Mathf.Deg2Rad)
                         : world.CreateSphericalJoint(desc);
-                default:
-                    Vector3 far = WorldConnectedAnchor;
-                    Box3DResult<Box3DJointDesc> farFrame = world.DescribeJoint(other, self, far, WorldFrame);
-                    desc.FrameA = farFrame.Value.FrameA;
-                    return world.CreateDistanceJoint(desc, Vector3.Distance(far, WorldAnchor));
+                case Box3DJointType.Distance: return world.CreateDistanceJoint(desc, Vector3.Distance(far, WorldAnchor));
+                default: return Box3DError.InvalidArgument;
             }
         }
     }

@@ -19,6 +19,8 @@ extern "C" {
 // Unity space, metres, seconds, radians. Natural alignment, cdecl. Zero handle = invalid.
 // Serialize API calls on the owning thread. Box3D owns any simulation worker threads.
 // Mutations return 1 on success, 0 on invalid input. Batch reads return the count written.
+// Supply aligned, live, non-overlapping buffers for the full count. See docs/ARCHITECTURE.md
+// for the single-precision input and derived-mass limits checked before simulation.
 typedef struct {
     float x, y, z;
 } B3uVec3;
@@ -83,7 +85,7 @@ typedef struct {
     uint64_t body_a, body_b;
     B3uPose frame_a, frame_b;    // body-local frames. Slide on X, spin/twist about Z.
     float max_force, max_torque; // zero disables the respective break threshold
-    float length;                // distance joint rest length
+    float length;                // distance joint rest length, 0.005 to 100000 metres
     float twist_min, twist_max;  // spherical only, radians, clamped to +/-0.99 pi
     int32_t type, limit_twist, collide_connected;
 } B3uJointDesc;
@@ -144,7 +146,8 @@ B3U_API int32_t b3u_joint_destroy(uint64_t joint);
 B3U_API int32_t b3u_joint_is_alive(uint64_t joint);
 B3U_API int32_t b3u_joint_get_load(uint64_t joint, B3uJointLoad* load);
 
-// Segment translation = direction * distance. Results nearest first, truncated to capacity.
+// Segment translation = direction * distance. Nearest first, equal fractions in unspecified order.
+// Results truncate to capacity. A miss leaves caller memory untouched.
 B3U_API int32_t b3u_world_raycast(uint32_t world_id, B3uVec3 origin, B3uVec3 translation, uint64_t mask,
                                   B3uHit* hit);
 B3U_API int32_t b3u_world_raycast_all(uint32_t world_id, B3uVec3 origin, B3uVec3 translation, uint64_t mask,
@@ -226,9 +229,11 @@ B3U_API int32_t b3u_world_overlap_box(uint32_t world_id, B3uPose pose, B3uVec3 h
 // Movers skip sensors. Cast returns a translation fraction, 1 on a miss, -1 on invalid input.
 B3U_API float b3u_world_cast_mover(uint32_t world_id, const B3uMover* mover, B3uVec3 translation, uint64_t mask,
                                    uint64_t ignore_body);
+// Raw collection is in tree order. Reduce to at most B3U_MAX_MOVER_PLANES before solving.
 B3U_API int32_t b3u_world_collide_mover(uint32_t world_id, const B3uMover* mover, uint64_t mask,
                                         uint64_t ignore_body, B3uMoverPlane* planes, int32_t capacity);
-// Solve writes each push in place. Clip removes inward velocity only for pushed planes with clip_velocity set.
+// Solve writes pushes only on success. Clip makes one ordered pass over pushed planes
+// with clip_velocity set. Both accept 0..B3U_MAX_MOVER_PLANES planes.
 #define B3U_MAX_MOVER_PLANES 256
 B3U_API int32_t b3u_solve_planes(B3uVec3 target_delta, B3uMoverPlane* planes, int32_t count,
                                  B3uPlaneResult* result);

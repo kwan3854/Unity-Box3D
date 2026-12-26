@@ -1,5 +1,4 @@
 #include "internal.h"
-#include <box3d/constants.h>
 
 static Joint* find_joint(uint64_t h) {
     World* w = owner(h);
@@ -52,7 +51,7 @@ static uint64_t create_joint(uint32_t h, const B3uJointDesc* d) {
             id = b3CreateWeldJoint(w->id, &weld);
             break;
         case B3U_DISTANCE: {
-            if (!isfinite(d->length) || d->length <= 0) {
+            if (!isfinite(d->length) || d->length < B3_LINEAR_SLOP || d->length > B3_HUGE) {
                 return 0;
             }
             b3DistanceJointDef def = b3DefaultDistanceJointDef();
@@ -128,10 +127,8 @@ int32_t b3u_joint_destroy(uint64_t h) {
     if (!j) {
         return 0;
     }
-    if (j->filter) {
-        // DestroyJoint alone doesn't mark stationary proxies for another pair query.
-        b3Joint_SetCollideConnected(j->id, true);
-    }
+    // Re-query stationary proxies even for ordinary joints and automatic breaks.
+    b3Joint_SetCollideConnected(j->id, true);
     b3DestroyJoint(j->id, true);
     forget_joint(j);
     return 1;
@@ -146,8 +143,12 @@ int32_t b3u_joint_get_load(uint64_t h, B3uJointLoad* out) {
     if (!j || !out) {
         return 0;
     }
-    out->force = unity(b3Joint_GetConstraintForce(j->id));
-    out->torque = unity_axial(b3Joint_GetConstraintTorque(j->id));
+    b3Vec3 force = b3Joint_GetConstraintForce(j->id);
+    b3Vec3 torque = b3Joint_GetConstraintTorque(j->id);
+    if (!finite_norm(force) || !finite_norm(torque)) {
+        return 0;
+    }
+    *out = (B3uJointLoad){unity(force), unity_axial(torque)};
     return 1;
 }
 
@@ -178,8 +179,16 @@ void break_joints(World* w) {
         if (!j->handle) {
             continue;
         }
-        if ((j->max_force > 0 && b3Length(b3Joint_GetConstraintForce(j->id)) > j->max_force) ||
-            (j->max_torque > 0 && b3Length(b3Joint_GetConstraintTorque(j->id)) > j->max_torque)) {
+        if (j->max_force == 0 && j->max_torque == 0) {
+            continue;
+        }
+        B3uJointLoad load;
+        if (!b3u_joint_get_load(j->handle, &load)) {
+            // An invalid load is never evidence of an overload. GetJointLoad reports failure.
+            continue;
+        }
+        if ((j->max_force > 0 && b3Length(polar(load.force)) > j->max_force) ||
+            (j->max_torque > 0 && b3Length(axial(load.torque)) > j->max_torque)) {
             if (w->pending == w->joint_cap) {
                 w->head = (w->head + 1) % w->joint_cap;
                 w->pending--;
@@ -224,8 +233,12 @@ void forget_joint(Joint* j) {
     if (j->filter) {
         *ignore_link(j->a, j->b) = j->next_ignore;
     }
-    j->a->world->stats.joints--;
+    World* w = j->a->world;
+    w->stats.joints--;
     j->handle = 0;
+    while (w->joint_end && !w->joints[w->joint_end - 1].handle) {
+        --w->joint_end;
+    }
 }
 
 int32_t b3u_world_set_pair_ignore(uint32_t h, uint64_t ha, uint64_t hb, int32_t ignore) {
@@ -275,6 +288,15 @@ int32_t b3u_joint_set_revolute(uint64_t h, const B3uRevoluteSettings* s) {
         fabsf(s->target_angle) > B3_PI || !isfinite(s->hertz) || s->hertz < 0 || !isfinite(s->damping_ratio) ||
         s->damping_ratio < 0 || !isfinite(s->max_spring_torque) || s->max_spring_torque < 0 ||
         !isfinite(s->motor_speed) || !isfinite(s->max_motor_torque) || s->max_motor_torque < 0) {
+        return 0;
+    }
+    // Bound the softness denominator over every supported substep (1 us/128 .. 1 s).
+    double omega = 2.0 * B3_PI * s->hertz;
+    double damping = 2.0 * s->damping_ratio;
+    if (fabsf(s->lower_angle) > B3_PI || fabsf(s->upper_angle) > B3_PI || fabsf(s->motor_speed) > B3_HUGE ||
+        s->max_motor_torque > 1e12f || s->max_spring_torque > 1e12f ||
+        omega * (damping + omega) >= 0.99 * FLT_MAX || damping + omega > FLT_MAX ||
+        (s->hertz > 0 && damping + omega * (1e-6 / 128.0) < FLT_MIN)) {
         return 0;
     }
     b3RevoluteJoint_SetLimits(j->id, s->lower_angle, s->upper_angle);

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using NUnit.Framework;
 using UnityEngine;
 #if UNITY_EDITOR
@@ -10,6 +11,57 @@ namespace Box3D.Tests
 {
     public class Box3DV02ExpansionTests : Fixture
     {
+        [Test]
+        public void DesktopFieldOffsetsMatchAbiOne()
+        {
+            Layout<Box3DBodyHandle>(8, ("Value", 0));
+            Layout<Box3DJointHandle>(8, ("Value", 0));
+            Layout<Vector3>(12, ("x", 0), ("y", 4), ("z", 8));
+            Layout<Quaternion>(16, ("x", 0), ("y", 4), ("z", 8), ("w", 12));
+            Layout<Pose>(28, ("position", 0), ("rotation", 12));
+            Layout<Native.WorldDesc>(36, ("Gravity", 0), ("WorkerCount", 12), ("BodyCapacity", 16),
+                ("JointCapacity", 20), ("PairCapacity", 24), ("EventCapacity", 28), ("DisableSleep", 32));
+            Layout<B3uWorldStats>(72, ("Steps", 0), ("SanitizedBodies", 8), ("GuardedTwists", 16),
+                ("DroppedPairs", 24), ("DroppedBreaks", 32), ("EventsWritten", 40), ("Bodies", 48),
+                ("AwakeBodies", 52), ("Shapes", 56), ("Joints", 60), ("TouchingPairs", 64), ("WorkerCount", 68));
+            Layout<Native.BodyDesc>(36, ("Pose", 0), ("Type", 28), ("Bullet", 32));
+            Layout<B3uBodyState>(64, ("Handle", 0), ("Pose", 8), ("LinearVelocity", 36), ("AngularVelocity", 48),
+                ("Awake", 60));
+            Layout<Native.ShapeDesc>(112, ("LayerBits", 0), ("MaskBits", 8), ("LocalPose", 16),
+                ("HalfExtents", 44), ("Radius", 56), ("HalfHeight", 60), ("Friction", 64), ("Restitution", 68),
+                ("Density", 72), ("Type", 76), ("MaterialTag", 80), ("Sensor", 82), ("VertexCount", 84),
+                ("IndexCount", 88), ("Vertices", 96), ("Indices", 104));
+            Layout<Native.JointDesc>(104, ("BodyA", 0), ("BodyB", 8), ("FrameA", 16), ("FrameB", 44),
+                ("MaxForce", 72), ("MaxTorque", 76), ("Length", 80), ("TwistMin", 84), ("TwistMax", 88),
+                ("Type", 92), ("LimitTwist", 96), ("CollideConnected", 100));
+            Layout<B3uJointLoad>(24, ("Force", 0), ("Torque", 12));
+            Layout<B3uContactEvent>(72, ("BodyA", 0), ("BodyB", 8), ("Step", 16), ("Point", 24), ("Normal", 36),
+                ("NormalSpeed", 48), ("SlipSpeed", 52), ("Impulse", 56), ("MaterialTagA", 60),
+                ("MaterialTagB", 62), ("Phase", 64), ("Sensor", 68));
+            Layout<B3uHit>(40, ("Body", 0), ("Point", 8), ("Normal", 20), ("Fraction", 32), ("MaterialTag", 36),
+                ("Sensor", 38));
+            Layout<B3uMassData>(40, ("Mass", 0), ("Center", 4), ("Diagonal", 16), ("OffDiagonal", 28));
+            Layout<B3uRevoluteSettings>(44, ("LowerAngle", 0), ("UpperAngle", 4), ("TargetAngle", 8),
+                ("Hertz", 12), ("DampingRatio", 16), ("MaxSpringTorque", 20), ("MotorSpeed", 24),
+                ("MaxMotorTorque", 28), ("_limit", 32), ("_spring", 36), ("_motor", 40));
+            Layout<B3uOverlap>(16, ("Body", 0), ("ShapeIndex", 8), ("MaterialTag", 12), ("Sensor", 14));
+            Layout<B3uMover>(40, ("Origin", 0), ("A", 12), ("B", 24), ("Radius", 36));
+            Layout<B3uMoverPlane>(72, ("Shape", 0), ("Normal", 16), ("Point", 28), ("Offset", 40),
+                ("PushLimit", 44), ("Push", 48), ("_clipVelocity", 52), ("TriangleIndex", 56),
+                ("ChildIndex", 60), ("MaterialIndex", 64));
+            Layout<B3uPlaneResult>(16, ("Delta", 0), ("Iterations", 12));
+        }
+
+        private static void Layout<T>(int size, params (string name, int offset)[] fields) where T : unmanaged
+        {
+            Assert.That(Marshal.SizeOf<T>(), Is.EqualTo(size), typeof(T).Name);
+            foreach (var field in fields)
+            {
+                Assert.That(Marshal.OffsetOf<T>(field.name).ToInt32(), Is.EqualTo(field.offset),
+                    typeof(T).Name + "." + field.name);
+            }
+        }
+
         [Test]
         public unsafe void AdditionsKeepAbiOneAndUseDesktopLayouts()
         {
@@ -198,6 +250,88 @@ namespace Box3D.Tests
             w.Dispose();
             Assert.That(w.CastMover(default, default).Error, Is.EqualTo(Box3DError.WorldDisposed));
             Assert.That(w.ApplyImpulseAtPoint(b, default, default).Error, Is.EqualTo(Box3DError.WorldDisposed));
+        }
+
+        [Test]
+        public void RecycledNativeWorldCannotBeControlledByItsPreviousWrapper()
+        {
+            using var old = new Box3DWorld(new Box3DWorldDesc { BodyCapacity = 1, JointCapacity = 1 });
+            Must(old.Step(Dt));
+            Assert.That(old.StepAndReadStates(Dt).Length, Is.Zero);
+            Must(old.LastStep);
+            Assert.That(old.StepAndReadStates(float.NaN).Length, Is.Zero);
+            Assert.That(old.LastStep.Error, Is.EqualTo(Box3DError.InvalidArgument));
+            var original = Cube(old, default);
+            Assert.That(Native.b3u_world_destroy(old.NativeId), Is.EqualTo(1)); // simulate a raw caller's mistake
+            using var next = Weightless();
+            Assert.That(next.NativeId & 255, Is.EqualTo(old.NativeId & 255));
+            var a = Cube(next, default);
+            var b = Cube(next, Vector3.up * 2);
+            var j = Must(next.CreateRevoluteJoint(new Box3DJointDesc { BodyA = a, BodyB = b }));
+            Assert.That(old.IsAlive(a) || old.IsAlive(b) || old.IsAlive(j), Is.False);
+            Assert.That(old.DestroyBody(a).Error, Is.EqualTo(Box3DError.StaleHandle));
+            Assert.That(old.SetKinematic(b, true).Error, Is.EqualTo(Box3DError.StaleHandle));
+            Assert.That(old.DestroyJoint(j).Error, Is.EqualTo(Box3DError.StaleHandle));
+            Assert.That(old.Step(Dt).Error, Is.EqualTo(Box3DError.WorldDisposed));
+            Assert.That(old.StepAndReadStates(Dt).Length, Is.Zero);
+            Assert.That(old.LastStep.Error, Is.EqualTo(Box3DError.WorldDisposed));
+            Assert.That(old.GetStats().Steps, Is.Zero);
+            Assert.That(next.DestroyBody(original).Error, Is.EqualTo(Box3DError.StaleHandle));
+            Must(next.AddImpulse(b, Vector3.up));
+            Assert.That(next.IsAlive(a) && next.IsAlive(j), Is.True);
+            using var foreign = Weightless();
+            Assert.That(foreign.DestroyJoint(j).Error, Is.EqualTo(Box3DError.ForeignHandle));
+        }
+
+        [Test]
+        public void MissClearsHitAndDistancesCannotReverseQueries()
+        {
+            using var w = Weightless();
+            Cube(w, Vector3.forward * 3);
+            Assert.That(w.Raycast(default, Vector3.forward, 5, out var hit), Is.True);
+            Assert.That(w.Raycast(default, Vector3.back, 5, out hit), Is.False);
+            Assert.That(hit.Body.IsValid, Is.False);
+            var hits = new B3uHit[1];
+            foreach (float bad in new[] { -5f, 0f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            {
+                Assert.That(w.Raycast(default, Vector3.back, bad, out hit), Is.False);
+                Assert.That(w.RaycastAll(default, Vector3.back, bad, hits), Is.Zero);
+                Assert.That(w.SweepAll(default, .1f, Vector3.back, bad, hits), Is.Zero);
+            }
+        }
+
+        [Test]
+        public unsafe void DenseMoverPrefixFitsTheSolverAndPreservesCanaries()
+        {
+            using var w = Weightless();
+            for (int i = 0; i < 257; i++)
+            {
+                Box(w, Box3DBodyDesc.Static(default), Vector3.one * .5f);
+            }
+            var mover = new B3uMover { Origin = Vector3.up * .95f, B = Vector3.up, Radius = .5f };
+            var planes = new B3uMoverPlane[259];
+            planes[0].Push = planes[257].Push = planes[258].Push = 42;
+            int count = w.CollideMover(mover, planes.AsSpan(1, 257));
+            Assert.That(count, Is.EqualTo(Native.MaxMoverPlanes));
+            Must(Box3DWorld.SolvePlanes(default, planes.AsSpan(1, count)));
+            Assert.That(planes[0].Push == 42 && planes[257].Push == 42, Is.True);
+            fixed (B3uMoverPlane* p = planes)
+            {
+                Assert.That(Native.b3u_world_collide_mover(w.NativeId, mover, ulong.MaxValue, 0, p + 1, 257),
+                    Is.EqualTo(257), "raw callers can perform their own reduction");
+            }
+            Assert.That(planes[258].Push, Is.EqualTo(42));
+        }
+
+        [Test]
+        public void NonFiniteWorldFramesFailAtDescription()
+        {
+            using var w = Weightless();
+            var a = Floor(w);
+            var b = Cube(w, Vector3.up);
+            Assert.That(w.DescribeJoint(a, b, new Vector3(float.NaN, 0, 0)).Error, Is.EqualTo(Box3DError.InvalidArgument));
+            Assert.That(w.DescribeJoint(a, b, default, new Quaternion(0, 0, float.PositiveInfinity, 1)).Error,
+                Is.EqualTo(Box3DError.InvalidArgument));
         }
 
         [Test]
