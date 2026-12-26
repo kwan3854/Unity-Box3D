@@ -1,0 +1,56 @@
+# Contributing to Unity-Box3D
+
+A useful physics bug report includes the smallest scene that fails, the first bad tick and what changed on that tick. Include the Unity build and runtime, desktop CPU and OS, bridge commit, Box3D pin, worker count, timestep and substeps. For a bad pose, include joint frames, shape dimensions and the relevant [world counters](docs/ARCHITECTURE.md#guards-for-the-pinned-alpha).
+
+## Build a local plug-in
+
+Install Git, CMake 3.22 or newer, Bash and a C17/C++17 toolchain. On macOS use Xcode. On Windows use Git Bash with Visual Studio 2022 and the C++ desktop workload. Run these commands from the checkout root **before opening the Unity host**.
+
+```sh
+git submodule update --init --recursive
+scripts/build-native.sh
+```
+
+This builds Release and stages the current platform's library and importer in `Packages/com.kwanjoong.box3d/Runtime/Plugins`. The macOS build includes Intel when the toolchain supports it. Linux and Windows importers come from `scripts/plugin-meta`. Keep generated libraries and build directories out of commits.
+
+## Reproduce the native checks
+
+Select the two commands for your host. Use verbose CTest output to capture the T1 hash.
+
+| Host | Regression suite | Timings as JSON |
+| --- | --- | --- |
+| macOS | `ctest --test-dir build/macOS -C Release -V` | `build/macOS/box3d_unity_bench` |
+| Linux | `ctest --test-dir build/Linux -C Release -V` | `build/Linux/box3d_unity_bench` |
+| Windows | `ctest --test-dir build/Windows -C Release -V` | `build/Windows/Release/box3d_unity_bench.exe` |
+
+On Apple silicon with Rosetta and a universal build, run both slices from the same checkout.
+
+```sh
+arch -arm64 build/macOS/box3d_unity_tests
+arch -x86_64 build/macOS/box3d_unity_tests
+```
+
+[T1–T5](native/tests/tests.cpp) cover paired replays, alpha regressions and stale handles, force and torque breaks, shapes and queries, and contact delivery. A passing T1 compares the two worlds locally. Compare the **printed hashes** separately across builds. Preserve a failing fixture when changing the engine pin.
+
+## Run the Unity checks
+
+Open `unity-test-project` in the Editor version recorded in [ProjectVersion.txt](unity-test-project/ProjectSettings/ProjectVersion.txt). Its [manifest](unity-test-project/Packages/manifest.json) resolves the local package and lists it under `testables`. Run the package's EditMode tests in Test Runner or use the Unity CLI.
+
+```sh
+unity test unity-test-project --mode EditMode
+```
+
+When changing the bridge, update [the C header](native/bridge/include/box3d_unity.h), [managed declarations](Packages/com.kwanjoong.box3d/Runtime/Native.cs) and layout assertions together. Exercise both Unity 6 and Unity 7 CoreCLR when changing interop. Report the exact builds, warm-up and measurement window. Keep assertions, logging and setup outside the measured loop.
+
+## Update the documentation
+
+Keep [English](README.md) and [한국어](README-KR.md) examples in sync. For a new measurement, preserve the raw benchmark output, record the hardware, build, source revision and engine pin, and update [benchmarks.json](docs/benchmarks.json). The native harness emits the six `step.results` rows in microseconds. Confirm the scene order, percentiles and replay hashes before updating the baseline. Use Python 3.9+ with the standard library.
+
+```sh
+bash scripts/update-docs.sh
+bash scripts/update-docs.sh --check
+```
+
+The generator writes the SVGs and the content between benchmark markers in both READMEs. The read-only check validates the data, contrast, generated files and local image references, including dark-mode sources. For layout changes, inspect both modes at README width on `#ffffff` and `#0d1117`. The light logo keeps `#c82e15` inside its arrow. That colour measures 5.44:1 on white, so the outline, chart bars and text use `#c42e15` for at least 5.60:1 against the page. Dark mode uses `#ff5c39`.
+
+In a pull request, explain the behaviour change, list the commands and hosts tested and flag any ABI or benchmark change. Release maintainers can follow the [OpenUPM guide](docs/OPENUPM_RELEASE.md).
