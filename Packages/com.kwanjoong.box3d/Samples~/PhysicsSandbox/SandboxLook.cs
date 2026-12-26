@@ -24,26 +24,39 @@ namespace Box3D.Samples
         private readonly List<Object> _owned = new List<Object>();
         private readonly Mesh[] _meshes = new Mesh[3];
         private readonly Material[] _materials = new Material[Palette.Length];
-        private readonly AudioClip[] _impacts;
+        private AudioClip[] _impacts;
+        private Light _sun;
+        private bool _lit;
+        private float _intensity;
+        private AmbientMode _ambient;
+        private Color _sky, _equator, _ground;
         private readonly MaterialPropertyBlock _heat = new MaterialPropertyBlock();
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), LegacyColor = Shader.PropertyToID("_Color");
 
-        public SandboxLook(Material baseMaterial)
+        public void Initialize(Material baseMaterial)
         {
-            GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube), ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            _meshes[(int)Shape.Block] = cube.GetComponent<MeshFilter>().sharedMesh;
-            _meshes[(int)Shape.Ball] = ball.GetComponent<MeshFilter>().sharedMesh;
-            _meshes[(int)Shape.Barrel] = Own(BarrelMesh());
-            if (baseMaterial == null && GraphicsSettings.currentRenderPipeline != null)
+            GameObject cube = null, ball = null;
+            try
             {
-                baseMaterial = GraphicsSettings.currentRenderPipeline.defaultMaterial;
+                cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _meshes[(int)Shape.Block] = cube.GetComponent<MeshFilter>().sharedMesh;
+                _meshes[(int)Shape.Ball] = ball.GetComponent<MeshFilter>().sharedMesh;
+                _meshes[(int)Shape.Barrel] = Own(BarrelMesh());
+                if (baseMaterial == null && GraphicsSettings.currentRenderPipeline != null)
+                {
+                    baseMaterial = GraphicsSettings.currentRenderPipeline.defaultMaterial;
+                }
+                if (baseMaterial == null)
+                {
+                    baseMaterial = cube.GetComponent<Renderer>().sharedMaterial;
+                }
             }
-            if (baseMaterial == null)
+            finally
             {
-                baseMaterial = cube.GetComponent<Renderer>().sharedMaterial;
+                Object.Destroy(cube);
+                Object.Destroy(ball);
             }
-            Object.Destroy(cube);
-            Object.Destroy(ball);
 
             for (int i = 0; i < _materials.Length; i++)
             {
@@ -82,7 +95,7 @@ namespace Box3D.Samples
             return view.transform;
         }
 
-        public void Paint(Transform view, Tint tint) => view.GetComponent<Renderer>().sharedMaterial = _materials[(int)tint];
+        public void Paint(Renderer view, Tint tint) => view.sharedMaterial = _materials[(int)tint];
 
         /// <summary>Ink at rest, accent at the breaking point.</summary>
         public void Heat(Renderer view, float amount)
@@ -94,8 +107,15 @@ namespace Box3D.Samples
         }
 
         /// <summary>Light levels tuned for paper-white ground. The numbers a scene stores would only suit one project setup.</summary>
-        public static void Illuminate(Light sun)
+        public void Illuminate(Light sun)
         {
+            _sun = sun;
+            _intensity = sun.intensity;
+            _ambient = RenderSettings.ambientMode;
+            _sky = RenderSettings.ambientSkyColor;
+            _equator = RenderSettings.ambientEquatorColor;
+            _ground = RenderSettings.ambientGroundColor;
+            _lit = true;
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             bool scriptable = GraphicsSettings.currentRenderPipeline != null;
             float normalization = 1f;
@@ -117,6 +137,18 @@ namespace Box3D.Samples
 
         public void Dispose()
         {
+            if (_lit)
+            {
+                if (_sun != null)
+                {
+                    _sun.intensity = _intensity;
+                }
+                RenderSettings.ambientMode = _ambient;
+                RenderSettings.ambientSkyColor = _sky;
+                RenderSettings.ambientEquatorColor = _equator;
+                RenderSettings.ambientGroundColor = _ground;
+                _lit = false;
+            }
             foreach (Object owned in _owned)
             {
                 Object.Destroy(owned);

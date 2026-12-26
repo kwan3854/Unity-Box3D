@@ -4,24 +4,21 @@ Use the GitHub Release tarball as the distribution unit for both Unity Package M
 
 ## 1. Prepare the stable version
 
-For stable releases use exactly **`vMAJOR.MINOR.PATCH`**. The package version has no prefix, leading zeroes, prerelease suffix or build metadata. Keep these values together.
+The 0.2.1 release uses tag `v0.2.1` and archive `com.kwanjoong.box3d-0.2.1.tgz`. Use exactly **`vMAJOR.MINOR.PATCH`** without leading zeroes, prerelease suffixes or build metadata. Update the package manifest, native CMake version, changelog and both READMEs together. Run the [tests](../CONTRIBUTING.md) on the reviewed commit. Keep the same Bash shell for all steps below.
 
-| Location | First stable package version |
-| --- | --- |
-| [Package manifest](../Packages/com.kwanjoong.box3d/package.json) | `"version": "0.1.0"` |
-| [Changelog](../CHANGELOG.md) | `## [0.1.0]` |
-| Git tag and GitHub Release tag | `v0.1.0` |
-| Release asset | `com.kwanjoong.box3d-0.1.0.tgz` |
-
-Update the examples in both READMEs. From the reviewed `main` commit run the [tests](../CONTRIBUTING.md), then check the documentation and the exact tag against the manifest.
-
-```sh
+```bash
+set -euo pipefail
+pkg=com.kwanjoong.box3d
+v=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "Packages/$pkg/package.json")
+tag="v$v"
+asset="$pkg-$v.tgz"
+repo=kwan3854/Unity-Box3D
 bash scripts/update-docs.sh --check
-python3 scripts/package-release.py v0.1.0 --check
-gh run list -R kwan3854/Unity-Box3D --workflow ci.yml --branch main -L 5
+python3 scripts/package-release.py "$tag" --check
+gh run list -R "$repo" --workflow ci.yml --branch main -L 5
 ```
 
-Confirm that all three Release jobs succeeded for that SHA. The packaging script checks the manifest name, SemVer syntax and tag equality. For example, `v0.1` and `v0.1.0.0` both fail for version `0.1.0`.
+Confirm all three native jobs succeeded for the same reviewed SHA.
 
 ## 2. Publish the desktop archive
 
@@ -29,19 +26,27 @@ The release maintainer tags the reviewed commit already on `origin/main` and pus
 
 ```sh
 git fetch origin main
-test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" &&
-  git tag -a v0.1.0 -m "Unity-Box3D v0.1.0" &&
-  git push origin refs/tags/v0.1.0
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+git tag -a "$tag" -m "Unity-Box3D $tag"
+git push origin "refs/tags/$tag"
 ```
 
 [Publish desktop UPM package](../.github/workflows/release.yml) validates the tag and calls [Desktop native CI](../.github/workflows/ci.yml). Each runner checks out the pinned submodule, builds, tests, benchmarks and uploads its library with Unity importer metadata. [The assembler](../scripts/package-release.py) checks each binary and importer, then creates a tarball rooted at `package/`. Only the release job has write access to publish it.
 
-Download the named asset into an empty directory. GitHub's automatic source archives omit the plug-ins.
+If a hosted macOS job never acquires a runner, check the run annotations first. A longer execution timeout cannot reserve queue capacity. For an unpublished tag, rerun the full workflow or dispatch the same reviewed tag on the [hosted Intel pool](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). The dispatch rebuilds all three artifacts and publishes on success. Never move a tag or replace an existing release.
 
-```sh
-gh release download v0.1.0 -R kwan3854/Unity-Box3D -p 'com.kwanjoong.box3d-0.1.0.tgz'
-tar -xOf com.kwanjoong.box3d-0.1.0.tgz package/package.json
-tar -tzf com.kwanjoong.box3d-0.1.0.tgz | grep 'Runtime/Plugins/'
+```bash
+gh workflow run release.yml -R "$repo" --ref "$tag" -f intel_macos=true
+```
+
+After publication, download the named asset into an empty directory. GitHub's automatic source archives omit the plug-ins. Run from the matching tag checkout with LLVM tools on PATH. The validator checks the tracked file list and content, CPU and OS importers, GUIDs, scene reference and exact 50 exports per target. Inspect the logged dependencies for unexpected runtime requirements.
+
+```bash
+tmp=$(mktemp -d)
+gh release download "$tag" -R "$repo" -p "$asset" -D "$tmp"
+digest=$(gh api "repos/$repo/releases/tags/$tag" --jq ".assets[] | select(.name == \"$asset\") | .digest")
+test "$digest" = "sha256:$(shasum -a 256 "$tmp/$asset" | cut -d ' ' -f 1)"
+python3 scripts/package-release.py "$tag" --verify "$tmp/$asset"
 ```
 
 Under `package/Runtime/Plugins/` expect each path below **and** its matching `.meta` file.
@@ -52,11 +57,11 @@ Under `package/Runtime/Plugins/` expect each path below **and** its matching `.m
 | Linux x86_64 | `Linux/libbox3d_unity.so` |
 | Windows x64 | `Windows/box3d_unity.dll` |
 
-Install the archive with **Package Manager → Install package from tarball** in a clean project. Run the [quickstart](../README.md#quickstart) with no local source package or duplicate plug-in under `Assets`. Repeat on Unity 6 and Unity 7 CoreCLR before announcing compatibility.
+Install the archive with **Package Manager → Install package from tarball** in a clean project. Run the [quickstart](../README.md#quickstart) with no local source package or duplicate plug-in under `Assets`. Repeat on Unity 6 and Unity 7 CoreCLR. Import **Samples → Physics Sandbox** in a legacy-only project and another with the Input System enabled. Run EditMode and PlayMode, then smoke-test a stripped player with each supported backend, including IL2CPP. Check mouse input, labels, materials, lamp, sound, disable/re-enable and scene teardown. Verify built-in and URP, signed macOS players on both CPU families, Windows runtime dependencies and the oldest supported Linux image before announcing compatibility.
 
 ## 3. Register once with OpenUPM
 
-After the first GitHub Release has its asset, use the [OpenUPM submission form](https://openupm.com/packages/add/) or submit the following file to [openupm/openupm](https://github.com/openupm/openupm) as `data/packages/com.kwanjoong.box3d.yml`. Use the PR title `Create com.kwanjoong.box3d.yml`.
+After verifying the corrected archive and clean installs, use the [OpenUPM submission form](https://openupm.com/packages/add/) or submit the following file to [openupm/openupm](https://github.com/openupm/openupm) as `data/packages/com.kwanjoong.box3d.yml`. Use the PR title `Create com.kwanjoong.box3d.yml`.
 
 Keep **`trackingMode: githubRelease`**. OpenUPM discovers the version from the tag and selects the asset on the identically tagged release. The filename prefix matches future versions too. Keep a single matching archive on each release. See [OpenUPM’s release asset rules](https://openupm.com/docs/adding-upm-package#publishing-from-a-github-release-asset).
 
@@ -74,14 +79,16 @@ topics:
 hunter: kwan3854
 gitTagPrefix: 'v'
 gitTagIgnore: ''
-minVersion: '0.1.0'
+minVersion: '0.2.1'
 trackingMode: githubRelease
 githubReleaseAssetName: 'com.kwanjoong.box3d-'
 image: 'https://raw.githubusercontent.com/kwan3854/Unity-Box3D/main/docs/images/box3d-mark.svg'
 imageFit: contain
 readme: 'main:README.md'
-createdAt: 1798312920000
+createdAt: REPLACE_WITH_UNIX_MILLISECONDS
 ```
+
+Replace `createdAt` at submission with the integer from `node -p "Date.now()"`. Keep 0.2.1 as the first eligible release after verification. Later patch releases do not require changing this floor.
 
 ## 4. Verify the registry copy
 
@@ -89,10 +96,10 @@ A successful GitHub Release and a published registry version are separate milest
 
 ```sh
 registry=https://package.openupm.com
-package=com.kwanjoong.box3d
-url=$(npm view --registry="$registry" "$package@0.1.0" dist.tarball)
-curl --fail --location "$url" --output registry.tgz
-cmp "$package-0.1.0.tgz" registry.tgz
+url=$(npm view --registry="$registry" "$pkg@$v" dist.tarball)
+test -n "$url"
+curl --fail --location "$url" --output "$tmp/registry.tgz"
+cmp "$tmp/$asset" "$tmp/registry.tgz"
 ```
 
-In a second clean Unity project run `openupm add com.kwanjoong.box3d` and repeat the same smoke test. If the registry is still missing the version, check the build history, tag spelling and asset prefix. If it contains bindings alone, check the tracking mode. Keep the GitHub tarball available while investigating. For corrections to an already published package, release a new patch version.
+In a second clean Unity project run `openupm add "$pkg@$v"` and repeat the same smoke test. If the registry is still missing the version, check the build history, tag spelling and asset prefix. If it contains bindings alone, check the tracking mode. Keep the GitHub tarball available while investigating. For corrections to an already published package, release a new patch version.

@@ -7,6 +7,18 @@ namespace Box3D.Tests
     public class JointTests : Fixture
     {
         [Test]
+        public void SeparateAnchorsGiveARodAnAxis()
+        {
+            using var w = Weightless();
+            var a = Must(w.CreateBody(Box3DBodyDesc.Static(default)));
+            var b = Cube(w, Vector3.right);
+            var frames = Must(w.DescribeJoint(a, b, Vector3.zero, Vector3.right, Quaternion.identity));
+            Must(w.CreateDistanceJoint(frames, 2));
+            Run(w, 60);
+            Assert.That(State(w, b).Pose.position.x, Is.EqualTo(2).Within(.01f));
+        }
+
+        [Test]
         public void PlankBridgeHoldsItsRatingAndSnapsOverIt()
         {
             using var world = new Box3DWorld(new Box3DWorldDesc { DisableSleep = true });

@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.2.0
+## [0.2.1]
+
+### Fixed
+
+- Reject 0.1 plug-ins before creating a world and in standalone plane helpers. Check issued body and joint generations and distinguish an empty step from a dead world.
+- Deliver mesh sensor events in either creation order. Apply exclusions before pair limits and restore stationary contacts after a noncolliding joint is removed or breaks.
+- Validate derived mass, force, joint and mover values before mutation. Use the [documented scale limits](docs/ARCHITECTURE.md#numeric-limits). Managed mover results fit the 256-plane solver. Ray misses clear the output and negative distances fail.
+- Support separate distance anchors. Release failed compounds and anchors, remove dead transform bindings and emit runner callbacks only after successful steps.
+- Isolate optional Input System support and preserve primitive colliders in the sample. Clean up generated objects and restore lighting on disable.
+- Check all 50 native exports, stable tags, importers, sample metadata and reproducible archive contents before publication. ABI v1 and the solver pin are unchanged.
+
+## [0.2.0]
 
 ### Added
 
@@ -23,4 +34,6 @@
 - Native regression and timing suites on macOS, Linux and Windows. The desktop release workflow assembles the three plug-ins and Unity importers into one UPM archive.
 - [English](README.md) and [Korean](README-KR.md) quickstarts, [replay and allocation measurements](docs/benchmarks.json) and an [OpenUPM release guide](docs/OPENUPM_RELEASE.md).
 
+[0.2.1]: https://github.com/kwan3854/Unity-Box3D/releases/tag/v0.2.1
+[0.2.0]: https://github.com/kwan3854/Unity-Box3D/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kwan3854/Unity-Box3D/releases/tag/v0.1.0

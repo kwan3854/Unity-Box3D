@@ -101,12 +101,12 @@ namespace Box3D.Tests
             Assert.That(_target.transform.position, Is.EqualTo(Vector3.zero));
             Assert.That(sync.Snap(second).Error, Is.EqualTo(Box3DError.StaleHandle));
 
+            Assert.That(sync.Count, Is.Zero);
             var shortLived = new GameObject("Short-lived");
             Must(sync.Bind(second, shortLived.transform));
             Assert.That(sync.Count, Is.EqualTo(1));
             Assert.That(sync.Unbind(first), Is.False);
-            UnityEngine.Object.DestroyImmediate(shortLived);
-            sync.Capture(world.StepAndReadStates(Dt));
+            UnityEngine.Object.DestroyImmediate(shortLived); // still settled, no intervening Capture
             sync.Apply();
             Assert.That(sync.Count, Is.Zero);
             Must(sync.Bind(second, _target.transform));

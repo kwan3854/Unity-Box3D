@@ -14,6 +14,17 @@ namespace Box3D
         public Box3DResult<Box3DJointDesc> DescribeJoint(Box3DBodyHandle bodyA, Box3DBodyHandle bodyB,
             Vector3 worldAnchor, Quaternion worldRotation = default)
         {
+            return DescribeJoint(bodyA, bodyB, worldAnchor, worldAnchor, worldRotation);
+        }
+
+        /// <summary>Builds two local frames from separate world anchors. Use distinct points for a rigid rod.</summary>
+        public Box3DResult<Box3DJointDesc> DescribeJoint(Box3DBodyHandle bodyA, Box3DBodyHandle bodyB,
+            Vector3 worldAnchorA, Vector3 worldAnchorB, Quaternion worldRotation)
+        {
+            if (!IsFinite(worldAnchorA) || !IsFinite(worldAnchorB) || !IsFinite(worldRotation))
+            {
+                return Box3DError.InvalidArgument;
+            }
             if (!TryGetState(bodyA, out B3uBodyState a))
             {
                 return Explain(bodyA, AnyType);
@@ -30,8 +41,8 @@ namespace Box3D
             {
                 BodyA = bodyA,
                 BodyB = bodyB,
-                FrameA = ToLocal(a.Pose, worldAnchor, worldRotation),
-                FrameB = ToLocal(b.Pose, worldAnchor, worldRotation)
+                FrameA = ToLocal(a.Pose, worldAnchorA, worldRotation),
+                FrameB = ToLocal(b.Pose, worldAnchorB, worldRotation)
             };
         }
 
@@ -39,7 +50,7 @@ namespace Box3D
         public Box3DResult<Box3DJointHandle> CreateWeldJoint(in Box3DJointDesc desc)
             => CreateJoint(Box3DJointType.Weld, desc);
 
-        /// <summary>Holds the two frame origins a fixed distance apart.</summary>
+        /// <summary>Holds two distinct frame origins a fixed distance apart (0.005 to 100000 metres).</summary>
         public Box3DResult<Box3DJointHandle> CreateDistanceJoint(in Box3DJointDesc desc, float length)
             => CreateJoint(Box3DJointType.Distance, desc, length);
 
@@ -49,14 +60,14 @@ namespace Box3D
 
         /// <summary>Replaces the hinge stops, spring and motor settings. Wakes both bodies.</summary>
         public Box3DResult SetRevoluteSettings(Box3DJointHandle joint, in B3uRevoluteSettings settings)
-            => JointMutation(joint, Owns(joint.Value) && Native.b3u_joint_set_revolute(joint.Value, settings) != 0);
+            => JointMutation(joint, Owns(joint) && Native.b3u_joint_set_revolute(joint.Value, settings) != 0);
 
         /// <summary>
         /// Makes an existing distance joint free between these lengths. Zero minimum gives a rope (5 mm solver
         /// minimum). Equal limits give a rod. Both lengths are in metres.
         /// </summary>
         public Box3DResult SetDistanceRange(Box3DJointHandle joint, float minLength, float maxLength)
-            => JointMutation(joint, Owns(joint.Value) &&
+            => JointMutation(joint, Owns(joint) &&
                 Native.b3u_joint_set_distance_range(joint.Value, minLength, maxLength) != 0);
 
         private Box3DResult JointMutation(Box3DJointHandle joint, bool ok)
@@ -66,7 +77,7 @@ namespace Box3D
             {
                 return Box3DResult.Ok;
             }
-            if (joint.IsValid && !Owns(joint.Value))
+            if (joint.IsValid && !SameWorldSlot(joint.Value))
             {
                 return WorldError(Box3DError.ForeignHandle);
             }
@@ -79,7 +90,8 @@ namespace Box3D
         /// </summary>
         public Box3DResult SetPairIgnore(Box3DBodyHandle bodyA, Box3DBodyHandle bodyB, bool ignore)
         {
-            bool ok = Native.b3u_world_set_pair_ignore(_id, bodyA.Value, bodyB.Value, ignore ? 1 : 0) != 0;
+            bool ok = Owns(bodyA) && Owns(bodyB) &&
+                Native.b3u_world_set_pair_ignore(_id, bodyA.Value, bodyB.Value, ignore ? 1 : 0) != 0;
             GC.KeepAlive(this);
             return ok ? Box3DResult.Ok : ExplainJoint(bodyA, bodyB, needsDynamic: false);
         }
@@ -106,17 +118,20 @@ namespace Box3D
         /// <summary>Removes a joint. It does not appear in <see cref="ReadBrokenJoints"/>.</summary>
         public Box3DResult DestroyJoint(Box3DJointHandle joint)
         {
-            if (Owns(joint.Value) && Native.b3u_joint_destroy(joint.Value) != 0)
+            bool ok = Owns(joint) && Native.b3u_joint_destroy(joint.Value) != 0;
+            GC.KeepAlive(this);
+            if (ok)
             {
+                _issuedJoints[joint.Slot] = default;
                 return Box3DResult.Ok;
             }
-            return WorldError(joint.IsValid && !Owns(joint.Value) ? Box3DError.ForeignHandle : Box3DError.StaleHandle);
+            return WorldError(joint.IsValid && !SameWorldSlot(joint.Value) ? Box3DError.ForeignHandle : Box3DError.StaleHandle);
         }
 
         /// <summary>False once the joint broke, was destroyed, or lost a body.</summary>
         public bool IsAlive(Box3DJointHandle joint)
         {
-            bool alive = Owns(joint.Value) && Native.b3u_joint_is_alive(joint.Value) != 0;
+            bool alive = Owns(joint) && Native.b3u_joint_is_alive(joint.Value) != 0;
             GC.KeepAlive(this);
             return alive;
         }
@@ -125,7 +140,7 @@ namespace Box3D
         public bool TryGetJointLoad(Box3DJointHandle joint, out B3uJointLoad load)
         {
             load = default;
-            bool alive = Owns(joint.Value) && Native.b3u_joint_get_load(joint.Value, out load) != 0;
+            bool alive = Owns(joint) && Native.b3u_joint_get_load(joint.Value, out load) != 0;
             GC.KeepAlive(this);
             return alive;
         }
@@ -133,6 +148,10 @@ namespace Box3D
         private Box3DResult<Box3DJointHandle> CreateJoint(Box3DJointType type, in Box3DJointDesc desc,
             float length = 0f, bool limitTwist = false, float twistMin = 0f, float twistMax = 0f)
         {
+            if (!Owns(desc.BodyA) || !Owns(desc.BodyB))
+            {
+                return ExplainJoint(desc.BodyA, desc.BodyB);
+            }
             ulong handle = Native.b3u_joint_create(_id, new Native.JointDesc
             {
                 BodyA = desc.BodyA.Value,
@@ -148,9 +167,12 @@ namespace Box3D
                 LimitTwist = limitTwist ? 1 : 0,
                 CollideConnected = desc.CollideConnected ? 1 : 0
             });
+            GC.KeepAlive(this);
             if (handle != 0)
             {
-                return new Box3DJointHandle(handle);
+                var joint = new Box3DJointHandle(handle);
+                _issuedJoints[joint.Slot] = joint;
+                return joint;
             }
 
             return ExplainJoint(desc.BodyA, desc.BodyB);
@@ -178,7 +200,9 @@ namespace Box3D
 
         private static Pose ToLocal(in Pose body, Vector3 anchor, Quaternion rotation)
         {
-            Quaternion inverse = Quaternion.Inverse(body.rotation);
+            // Solver poses are unit quaternions. The conjugate is the inverse and needs no Unity engine call.
+            Quaternion q = body.rotation;
+            var inverse = new Quaternion(-q.x, -q.y, -q.z, q.w);
             return new Pose(inverse * (anchor - body.position), inverse * rotation);
         }
     }

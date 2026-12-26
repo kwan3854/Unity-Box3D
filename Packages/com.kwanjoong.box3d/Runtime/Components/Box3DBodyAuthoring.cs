@@ -21,6 +21,7 @@ namespace Box3D
         private Box3DWorld? _world;
         private Box3DTransformSync? _transforms;
         private Box3DBodyHandle _handle;
+        private bool _failed;
 
         /// <summary>Set before enabling the component.</summary>
         public Box3DWorldRunner? Runner
@@ -47,7 +48,7 @@ namespace Box3D
             get
             {
                 // Not isActiveAndEnabled: a joint may ask before this component's own OnEnable.
-                if (!_handle.IsValid && enabled && gameObject.activeInHierarchy && Application.isPlaying)
+                if (!_failed && !_handle.IsValid && enabled && gameObject.activeInHierarchy && Application.isPlaying)
                 {
                     Create();
                 }
@@ -61,6 +62,7 @@ namespace Box3D
         {
             _transforms?.Unbind(_handle);
             _world?.DestroyBody(_handle);
+            _failed = false;
             _handle = default;
             _transforms = null;
             _world = null;
@@ -68,6 +70,7 @@ namespace Box3D
 
         private void Create()
         {
+            _failed = true; // A failed setup is retried on the next enable.
             Box3DWorldRunner? runner = Runner;
             if (runner == null)
             {
@@ -92,12 +95,19 @@ namespace Box3D
             }
             for (int i = 0; i < _shapes.Length; i++)
             {
-                Box3DResult added = _shapes[i].AddTo(_world, _handle, transform.lossyScale, gameObject.layer);
+                Box3DResult added = _shapes[i] == null ? Box3DError.InvalidGeometry :
+                    _shapes[i].AddTo(_world, _handle, transform.lossyScale, gameObject.layer);
                 if (added.IsError)
                 {
                     Debug.LogError("Box3D body '" + name + "', shape " + i + ": " + added.Error + ".", this);
+                    // Keep Inspector and runtime indices identical, even on a partial compound failure.
+                    _world.DestroyBody(_handle);
+                    _world = null;
+                    _handle = default;
+                    return;
                 }
             }
+            _failed = false;
             if (_type != Box3DBodyType.Static)
             {
                 _transforms.Bind(_handle, transform);

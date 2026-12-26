@@ -5,7 +5,16 @@ on:
   push:
     branches: ['**']
   workflow_dispatch:
+    inputs:
+      intel_macos:
+        description: Use a hosted Intel runner if the Apple silicon queue is unavailable
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      intel_macos:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,12 +23,14 @@ jobs:
   native:
     name: ${{ matrix.platform }} Release
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, platform: macOS, binary: libbox3d_unity.dylib }
+          - runner: ${{ inputs.intel_macos && 'macos-15-intel' || 'macos-15' }}
+            platform: macOS
+            binary: libbox3d_unity.dylib
           - { runner: ubuntu-24.04, platform: Linux, binary: libbox3d_unity.so }
           - { runner: windows-2022, platform: Windows, binary: box3d_unity.dll }
     defaults:
@@ -41,8 +52,21 @@ jobs:
             lipo "$plugin" -verify_arch arm64 x86_64
             otool -D "$plugin" | grep -Fx "@rpath/$BINARY"
           fi
+      - name: Verify all 50 bridge exports
+        run: python3 scripts/verify_symbols.py "Packages/com.kwanjoong.box3d/Runtime/Plugins/$B3U_PLATFORM/$BINARY"
       - name: Run regression suite
         run: ctest --test-dir "build/$B3U_PLATFORM" -C Release --output-on-failure --verbose
+      - name: Exercise the bridge with ASan and UBSan
+        if: matrix.platform == 'Linux'
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          flags="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          cmake -S native -B build/sanitized -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
+            -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+          cmake --build build/sanitized --parallel
+          ctest --test-dir build/sanitized --output-on-failure --verbose
       - name: Benchmark and collect binary with importer metadata
         run: |
           dir="build/$B3U_PLATFORM"
@@ -60,3 +84,4 @@ jobs:
           name: native-${{ matrix.platform }}
           path: artifacts/
           if-no-files-found: error
+          overwrite: true

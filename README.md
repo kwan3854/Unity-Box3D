@@ -38,24 +38,24 @@ We pin [the upstream C17 source](https://github.com/erincatto/box3d/tree/804557e
 
 See [the architecture guide](docs/ARCHITECTURE.md) for coordinates, handle lifetimes, capacities, breakable joints, rays and sweeps.
 
-The [0.2.0 source API](docs/ARCHITECTURE.md#runtime-controls-and-queries-in-020) adds point forces and impulses, live mass and surface changes, driven hinges, ropes, overlap queries, character mover planes, pair exclusions and sensor reads. [Build the matching plug-in](CONTRIBUTING.md#build-a-local-plug-in) before using these calls. The release links and recorded Editor results below refer to 0.1.0.
+The [0.2.1 API](docs/ARCHITECTURE.md#runtime-controls-and-queries-in-020) supports point forces and impulses, live mass and surface changes, driven hinges, ropes, overlap queries, character mover planes, pair exclusions and sensor reads.
 
 ## Install
 
-Use **Unity 6 (6000.0+)** on macOS arm64 or x86_64, Linux x86_64 or Windows x64. The package passed EditMode tests on **6000.3.30f1** and **7000.0.0b2 with CoreCLR**.
+Target **Unity 6 (6000.0+)** on macOS arm64 or x86_64, Linux x86_64 or Windows x64. Offline checks for 0.2.1 used **6000.3.30f1** and **7000.0.0b2** reference assemblies with standalone .NET. See the [release checklist](docs/OPENUPM_RELEASE.md) for Editor and player verification.
 
-**With desktop binaries** · From [GitHub Releases](https://github.com/kwan3854/Unity-Box3D/releases), download `com.kwanjoong.box3d-0.1.0.tgz` once published. In Package Manager choose **Install package from tarball**. Before the first release, [build the plug-in from source](CONTRIBUTING.md#build-a-local-plug-in) and install the local `Packages/com.kwanjoong.box3d/package.json` from disk.
+**Desktop plug-ins** · Until the 0.2.1 archive is available, [build from the matching 0.2.1 source](CONTRIBUTING.md#build-a-local-plug-in) and use **Install package from disk** with `Packages/com.kwanjoong.box3d/package.json`. When [GitHub Releases](https://github.com/kwan3854/Unity-Box3D/releases) lists `com.kwanjoong.box3d-0.2.1.tgz`, download it and choose **Install package from tarball**. The 0.1.0 library lacks the 18 newer functions.
 
-**OpenUPM** · Once the [registry lists the package](https://openupm.com/packages/com.kwanjoong.box3d/), run this from the Unity project root.
+**OpenUPM** · Once the [registry lists version 0.2.1](https://openupm.com/packages/com.kwanjoong.box3d/), run this from the Unity project root.
 
 ```sh
-openupm add com.kwanjoong.box3d
+openupm add com.kwanjoong.box3d@0.2.1
 ```
 
 **UPM Git URL** · For projects that supply their own matching native plug-ins, select **Install package from git URL** and pin the source to the release tag.
 
 ```text
-https://github.com/kwan3854/Unity-Box3D.git?path=/Packages/com.kwanjoong.box3d#v0.1.0
+https://github.com/kwan3854/Unity-Box3D.git?path=/Packages/com.kwanjoong.box3d#v0.2.1
 ```
 
 Git omits the compiled libraries. A Git install alone cannot load the solver. The [release guide](docs/OPENUPM_RELEASE.md) explains how OpenUPM gets the same binaries as the tarball.
@@ -118,7 +118,11 @@ public sealed class DropBox : MonoBehaviour
 
 For Inspector setup, put `Box3DWorldRunner` on a parent and `Box3DBodyAuthoring` on its children. The runner steps its own world. Use one owner per simulation.
 
+Try **Samples → Physics Sandbox → Import** in Package Manager to open the [demo](Packages/com.kwanjoong.box3d/Samples~/PhysicsSandbox/README.md). Add all shapes before overriding mass. Pass only the returned `CollideMover` prefix to the solver. At 256 planes some contacts may be missing.
+
 ## Benchmarks
+
+The measurements below are the historical baseline from [commit `b45377b`](https://github.com/kwan3854/Unity-Box3D/commit/b45377b6f1cc86120439b2714eeca3050d522aeb).
 
 [The native benchmark](native/tests/bench.cpp) times one `b3u_world_step` on an Apple M4 Max. It includes contact collection and excludes the C# call, state readback and rendering. Bars show the median. Lower is faster.
 

@@ -51,10 +51,14 @@ static void physical_contact(World* w, const Body* source, const b3ContactData* 
         b3Vec3 normal = manifold->normal;
         for (int i = 0; i < manifold->pointCount; i++) {
             const b3ManifoldPoint* p = manifold->points + i;
-            if (!isfinite(p->totalNormalImpulse) || !b3IsValidVec3(normal)) {
+            if (!isfinite(p->totalNormalImpulse) || !b3IsValidVec3(normal) || !finite_norm(p->anchorA) ||
+                !finite_norm(p->anchorB)) {
                 continue;
             }
             event.impulse += p->totalNormalImpulse;
+            if (!isfinite(event.impulse)) {
+                return;
+            }
             if (p->totalNormalImpulse <= strongest) {
                 continue;
             }
@@ -62,6 +66,9 @@ static void physical_contact(World* w, const Body* source, const b3ContactData* 
             // Manifold offsets refer to the centres at the beginning of the step.
             b3Vec3 relative = b3Sub(velocity(b->body, p->anchorB), velocity(a->body, p->anchorA));
             float vn = b3Dot(relative, normal);
+            if (!finite_norm(relative) || !isfinite(vn)) {
+                return;
+            }
             event.normal = unity(normal);
             event.point = unity(b3Add(a->body->center, p->anchorA));
             event.normal_speed = b3MaxFloat(0, -vn);
@@ -73,7 +80,7 @@ static void physical_contact(World* w, const Body* source, const b3ContactData* 
         !b3Body_IsAwake(b->body->id)) {
         event.impulse = 0;
     }
-    if (strongest >= 0) {
+    if (strongest >= 0 && finite_norm(polar(event.point)) && isfinite(event.slip_speed)) {
         track(w, a, b, event);
     }
 }
@@ -87,26 +94,36 @@ void record_contacts(World* w) {
             continue;
         }
         if (b->type != B3U_STATIC) {
-            int n = b3Body_GetContactData(b->id, w->contacts, w->pair_cap + 1);
-            for (int k = 0; k < n; k++) {
-                physical_contact(w, b, w->contacts + k);
+            int n = b3Body_GetContactData(b->id, w->contacts, w->scratch_cap);
+            if (n < w->scratch_cap) {
+                for (int k = 0; k < n; k++) {
+                    physical_contact(w, b, w->contacts + k);
+                }
+            } else {
+                // A compound may touch more pairs than there are shapes. Each individual
+                // shape can touch at most one pair per other shape.
+                for (Shape* s = b->shapes; s; s = s->next) {
+                    n = b3Shape_GetContactData(s->id, w->contacts, w->scratch_cap);
+                    for (int k = 0; k < n; k++) {
+                        physical_contact(w, b, w->contacts + k);
+                    }
+                }
             }
         }
         for (Shape* s = b->shapes; s; s = s->next) {
             if (!s->sensor) {
                 continue;
             }
-            int n = b3Shape_GetSensorData(s->id, w->visitors, w->pair_cap);
-            if (n == w->pair_cap) {
-                w->stats.dropped_pairs += b3Shape_GetSensorCapacity(s->id) - n;
-            }
+            int n = b3Shape_GetSensorData(s->id, w->visitors, w->scratch_cap);
             for (int k = 0; k < n; k++) {
                 b3ShapeId id = w->visitors[k];
                 if (!b3Shape_IsValid(id)) {
                     continue;
                 }
                 Shape* visitor = b3Shape_GetUserData(id);
-                if ((visitor->sensor && b3StoreShapeId(s->id) > b3StoreShapeId(id)) ||
+                // Mesh shapes cannot be visitors. Only two convex sensors report both directions.
+                bool bidirectional = visitor->sensor && !s->mesh && !visitor->mesh;
+                if ((bidirectional && b3StoreShapeId(s->id) > b3StoreShapeId(id)) ||
                     pair_ignored(b, visitor->body)) {
                     continue;
                 }

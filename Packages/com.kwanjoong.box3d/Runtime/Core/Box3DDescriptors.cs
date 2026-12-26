@@ -95,7 +95,7 @@ namespace Box3D
 
     /// <summary>
     /// Attachment and strength of a joint. Frames are body-local: joints slide along the frame's X and hinge, spin or
-    /// twist about its Z. <see cref="Box3DWorld.DescribeJoint"/> derives both frames from one world-space anchor.
+    /// twist about its Z. <c>DescribeJoint</c> derives the frames from one or two world-space anchors.
     /// </summary>
     public struct Box3DJointDesc
     {

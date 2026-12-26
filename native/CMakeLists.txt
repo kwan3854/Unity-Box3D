@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(box3d_unity VERSION 0.2.0 LANGUAGES C CXX)
+project(box3d_unity VERSION 0.2.1 LANGUAGES C CXX)
 
 set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)

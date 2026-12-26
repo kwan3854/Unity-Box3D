@@ -18,8 +18,10 @@ namespace Box3D
                 Type = desc.Type,
                 Bullet = desc.IsBullet ? 1 : 0
             }));
+            GC.KeepAlive(this);
             if (body.IsValid)
             {
+                _issuedBodies[body.Slot] = body;
                 _types[body.Slot] = desc.Type;
                 return body;
             }
@@ -30,11 +32,20 @@ namespace Box3D
 
         /// <summary>Destroys a body, its shapes and every joint attached to it.</summary>
         public Box3DResult DestroyBody(Box3DBodyHandle body)
-            => Owns(body.Value) && Native.b3u_body_destroy(body.Value) != 0 ? Box3DResult.Ok : Explain(body, AnyType);
+        {
+            bool ok = Owns(body) && Native.b3u_body_destroy(body.Value) != 0;
+            GC.KeepAlive(this);
+            if (!ok)
+            {
+                return Explain(body, AnyType);
+            }
+            _issuedBodies[body.Slot] = default;
+            return Box3DResult.Ok;
+        }
 
         public bool IsAlive(Box3DBodyHandle body)
         {
-            bool alive = Owns(body.Value) && Native.b3u_body_is_alive(body.Value) != 0;
+            bool alive = Owns(body) && Native.b3u_body_is_alive(body.Value) != 0;
             GC.KeepAlive(this);
             return alive;
         }
@@ -43,7 +54,7 @@ namespace Box3D
         public bool TryGetState(Box3DBodyHandle body, out B3uBodyState state)
         {
             state = default;
-            bool alive = Owns(body.Value) && Native.b3u_body_get_state(body.Value, out state) != 0;
+            bool alive = Owns(body) && Native.b3u_body_get_state(body.Value, out state) != 0;
             GC.KeepAlive(this);
             return alive;
         }
@@ -117,86 +128,75 @@ namespace Box3D
 
         /// <summary>Teleports a body and wakes it. Velocity is kept.</summary>
         public Box3DResult Place(Box3DBodyHandle body, Vector3 position, Quaternion rotation = default)
-            => Owns(body.Value) && Native.b3u_body_place(body.Value, new Pose(position, rotation)) != 0
-                ? Box3DResult.Ok
-                : Explain(body, AnyType);
+            => BodyMutation(body, AnyType, Owns(body) && Native.b3u_body_place(body.Value, new Pose(position, rotation)) != 0);
 
         /// <summary>
         /// Gives a kinematic body the velocity that reaches a pose after <paramref name="dt"/>, so it pushes and
         /// carries what it touches. Call it before each step.
         /// </summary>
         public Box3DResult MoveTo(Box3DBodyHandle body, Vector3 position, Quaternion rotation, float dt)
-            => Owns(body.Value) && Native.b3u_body_move_to(body.Value, new Pose(position, rotation), dt) != 0
-                ? Box3DResult.Ok
-                : Explain(body, KinematicOnly);
+            => BodyMutation(body, KinematicOnly, Owns(body) && Native.b3u_body_move_to(body.Value, new Pose(position, rotation), dt) != 0);
 
         /// <summary>Switches a body between kinematic and dynamic. A change clears its velocity and wakes it.</summary>
         public Box3DResult SetKinematic(Box3DBodyHandle body, bool kinematic)
         {
-            if (!Owns(body.Value) || Native.b3u_body_set_kinematic(body.Value, kinematic ? 1 : 0) == 0)
+            if (!Owns(body) || Native.b3u_body_set_kinematic(body.Value, kinematic ? 1 : 0) == 0)
             {
                 return Explain(body, Movable);
             }
+            GC.KeepAlive(this);
             _types[body.Slot] = kinematic ? Box3DBodyType.Kinematic : Box3DBodyType.Dynamic;
             return Box3DResult.Ok;
         }
 
         /// <summary>Sets both velocities, in m/s and rad/s.</summary>
         public Box3DResult SetVelocity(Box3DBodyHandle body, Vector3 linear, Vector3 angular = default)
-            => Owns(body.Value) && Native.b3u_body_set_velocity(body.Value, linear, angular) != 0
-                ? Box3DResult.Ok
-                : Explain(body, Movable);
+            => BodyMutation(body, Movable, Owns(body) && Native.b3u_body_set_velocity(body.Value, linear, angular) != 0);
 
         /// <summary>Applies a force in newtons at the centre of mass during the next step. Repeat it every step.</summary>
         public Box3DResult AddForce(Box3DBodyHandle body, Vector3 force)
-            => Owns(body.Value) && Native.b3u_body_add_force(body.Value, force) != 0
-                ? Box3DResult.Ok
-                : Explain(body, DynamicOnly);
+            => BodyMutation(body, DynamicOnly, Owns(body) && Native.b3u_body_add_force(body.Value, force) != 0);
 
         /// <summary>Applies a torque in newton metres during the next step. Repeat it every step.</summary>
         public Box3DResult AddTorque(Box3DBodyHandle body, Vector3 torque)
-            => Owns(body.Value) && Native.b3u_body_add_torque(body.Value, torque) != 0
-                ? Box3DResult.Ok
-                : Explain(body, DynamicOnly);
+            => BodyMutation(body, DynamicOnly, Owns(body) && Native.b3u_body_add_torque(body.Value, torque) != 0);
 
         /// <summary>Changes velocity at once, by an impulse in N·s at the centre of mass.</summary>
         public Box3DResult AddImpulse(Box3DBodyHandle body, Vector3 impulse)
-            => Owns(body.Value) && Native.b3u_body_add_impulse(body.Value, impulse) != 0
-                ? Box3DResult.Ok
-                : Explain(body, DynamicOnly);
+            => BodyMutation(body, DynamicOnly, Owns(body) && Native.b3u_body_add_impulse(body.Value, impulse) != 0);
 
         /// <summary>Force in N at a world-space point during the next step.</summary>
         public Box3DResult ApplyForceAtPoint(Box3DBodyHandle body, Vector3 force, Vector3 worldPoint)
-            => BodyMutation(body, DynamicOnly, Owns(body.Value) &&
+            => BodyMutation(body, DynamicOnly, Owns(body) &&
                 Native.b3u_body_apply_force_at_point(body.Value, force, worldPoint) != 0);
 
         /// <summary>Instantaneous impulse in N·s at a world-space point.</summary>
         public Box3DResult ApplyImpulseAtPoint(Box3DBodyHandle body, Vector3 impulse, Vector3 worldPoint)
-            => BodyMutation(body, DynamicOnly, Owns(body.Value) &&
+            => BodyMutation(body, DynamicOnly, Owns(body) &&
                 Native.b3u_body_apply_impulse_at_point(body.Value, impulse, worldPoint) != 0);
 
         /// <summary>Reads the current mass and local inertia of a dynamic body.</summary>
         public bool TryGetMassData(Box3DBodyHandle body, out B3uMassData data)
         {
             data = default;
-            bool ok = Owns(body.Value) && Native.b3u_body_get_mass_data(body.Value, out data) != 0;
+            bool ok = Owns(body) && Native.b3u_body_get_mass_data(body.Value, out data) != 0;
             GC.KeepAlive(this);
             return ok;
         }
 
         /// <summary>Overrides dynamic mass and positive-definite inertia. Adding shapes recomputes both.</summary>
         public Box3DResult SetMassData(Box3DBodyHandle body, in B3uMassData data)
-            => BodyMutation(body, DynamicOnly, Owns(body.Value) && Native.b3u_body_set_mass_data(body.Value, data) != 0);
+            => BodyMutation(body, DynamicOnly, Owns(body) && Native.b3u_body_set_mass_data(body.Value, data) != 0);
 
         /// <summary>Changes one shape's surface. Indices start at zero and follow successful add order.</summary>
         public Box3DResult SetShapeMaterial(Box3DBodyHandle body, int shapeIndex, float friction, float restitution,
             ushort materialTag)
-            => BodyMutation(body, AnyType, Owns(body.Value) &&
+            => BodyMutation(body, AnyType, Owns(body) &&
                 Native.b3u_shape_set_material(body.Value, shapeIndex, friction, restitution, materialTag) != 0);
 
         /// <summary>Changes one shape's filter and recomputes contacts on the next step.</summary>
         public Box3DResult SetShapeFilter(Box3DBodyHandle body, int shapeIndex, ulong layerBits, ulong maskBits)
-            => BodyMutation(body, AnyType, Owns(body.Value) &&
+            => BodyMutation(body, AnyType, Owns(body) &&
                 Native.b3u_shape_set_filter(body.Value, shapeIndex, layerBits, maskBits) != 0);
 
         private Box3DResult BodyMutation(Box3DBodyHandle body, int allowedTypes, bool ok)
@@ -206,7 +206,7 @@ namespace Box3D
         }
 
         public Box3DResult WakeUp(Box3DBodyHandle body)
-            => Owns(body.Value) && Native.b3u_body_wake_up(body.Value) != 0 ? Box3DResult.Ok : Explain(body, Movable);
+            => BodyMutation(body, Movable, Owns(body) && Native.b3u_body_wake_up(body.Value) != 0);
 
         private static Native.ShapeDesc Describe(Box3DShapeType type, in Box3DShapeDesc shape) => new Native.ShapeDesc
         {
@@ -223,13 +223,15 @@ namespace Box3D
 
         private Box3DResult AddShape(Box3DBodyHandle body, in Native.ShapeDesc desc)
         {
-            if (Owns(body.Value) && Native.b3u_body_add_shape(body.Value, desc) != 0)
+            if (Owns(body) && Native.b3u_body_add_shape(body.Value, desc) != 0)
             {
+                GC.KeepAlive(this);
                 return Box3DResult.Ok;
             }
-            bool validSurface = desc.Friction >= 0f && desc.Friction <= float.MaxValue && desc.Restitution >= 0f &&
-                                desc.Restitution <= float.MaxValue && desc.Density >= 0f &&
-                                desc.Density <= float.MaxValue && IsFinite(desc.LocalPose.position) &&
+            GC.KeepAlive(this);
+            bool validSurface = desc.Friction >= 0f && desc.Friction <= MaxComponent && desc.Restitution >= 0f &&
+                                desc.Restitution <= 1f && desc.Density >= 0f &&
+                                desc.Density <= 1e6f && IsFinite(desc.LocalPose.position) &&
                                 IsFinite(desc.LocalPose.rotation);
             return Explain(body, desc.Type == Box3DShapeType.TriangleMesh ? 1 << (int)Box3DBodyType.Static : AnyType,
                 validSurface ? Box3DError.InvalidGeometry : Box3DError.InvalidArgument);
@@ -243,11 +245,11 @@ namespace Box3D
             {
                 return Box3DError.WorldDisposed;
             }
-            if (body.IsValid && !Owns(body.Value))
+            if (body.IsValid && !SameWorldSlot(body.Value))
             {
                 return Box3DError.ForeignHandle;
             }
-            if (Native.b3u_body_is_alive(body.Value) == 0)
+            if (!IsAlive(body))
             {
                 return Box3DError.StaleHandle;
             }

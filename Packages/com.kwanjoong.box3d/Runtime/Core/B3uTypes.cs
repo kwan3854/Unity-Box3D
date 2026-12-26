@@ -144,7 +144,7 @@ namespace Box3D
         public ulong Steps;
         /// <summary>Bodies restored to their last finite pose after the solver produced a NaN.</summary>
         public ulong SanitizedBodies;
-        /// <summary>Steps in which a spherical twist limit was suspended near a 180° swing.</summary>
+        /// <summary>Joint-steps with a spherical twist limit suspended near a 180° swing.</summary>
         public ulong GuardedTwists;
         public ulong DroppedPairs, DroppedBreaks, EventsWritten;
         public int Bodies, AwakeBodies, Shapes, Joints, TouchingPairs, WorkerCount;

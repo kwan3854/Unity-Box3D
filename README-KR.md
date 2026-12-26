@@ -18,13 +18,13 @@
 
 ## 브리지를 직접 만든 이유
 
-상자 512개의 위치와 회전을 하나씩 물어보면 매 틱마다 네이티브 함수를 512번 호출해야 합니다. 물리 계산은 어차피 월드 단위로 하는데, 결과를 굳이 상자마다 따로 받아 올 이유가 있을까요?
+상자 512개의 위치와 회전을 개별적으로 읽으면 한 틱에 네이티브 함수를 512번 호출해야 합니다. 물리 계산은 어차피 월드 단위로 하는데, 결과를 굳이 상자마다 따로 받아 올 이유가 있을까요?
 
 그래서 한 번 호출하면 계산부터 결과 수집까지 끝나도록 만들었습니다. [Box3D의 C17 소스](https://github.com/erincatto/box3d/tree/804557eb957ae77454c33f09b34a23bd4ffb0708)는 Git 서브모듈로 버전을 고정하고 `libbox3d_unity`에 정적으로 링크합니다. 다른 래퍼의 릴리스 일정에 매이지 않고, 알파 버전에서 만난 문제도 브리지에서 처리할 수 있습니다.
 
 - **구면 조인트**가 180° 꺾이면 비틀림 각을 정의할 수 없어 NaN이 생길 수 있습니다. 이때만 비틀림 제한을 잠시 풉니다.
 - **잠든 강체**의 타입을 바꿀 때는 먼저 깨우고 비활성화한 뒤 `SetType`을 호출합니다. 다시 활성화한 뒤에는 속도나 목표 자세를 새로 지정하세요.
-- **원기둥**은 단위 크기의 정십이각기둥으로 볼록 헐을 만든 다음 원하는 크기로 조절합니다. 이렇게 하면 납작한 원기둥도 얇은 옆면이 사라지지 않습니다.
+- **원기둥**은 정십이각기둥 모양의 볼록 껍질을 먼저 만든 뒤 원하는 크기로 조절합니다. 이렇게 하면 납작한 원기둥도 얇은 옆면이 사라지지 않습니다.
 
 ## 아키텍처
 
@@ -36,26 +36,26 @@
 
 `b3u_world_step_and_read_states`는 **P/Invoke 한 번**으로 월드를 한 스텝 진행하고, 접촉을 기록하고, 정적 강체를 제외한 모든 강체의 상태를 돌려줍니다. 접촉 이벤트는 별도로 모아서 읽습니다. 효과음과 피해 판정에 각각 커서를 두면 한쪽에서 먼저 읽어도 다른 쪽이 같은 충돌을 놓치지 않습니다.
 
-좌표 변환, 핸들 수명, 버퍼 용량, 파손되는 조인트와 레이캐스트·스윕은 [아키텍처 문서](docs/ARCHITECTURE.md)에 정리했습니다.
+좌표 변환, 핸들 수명, 버퍼 용량, 파손 가능한 조인트, 레이캐스트와 스윕은 [아키텍처 문서](docs/ARCHITECTURE.md)에 정리했습니다.
 
-[0.2.0 소스 API](docs/ARCHITECTURE.md#runtime-controls-and-queries-in-020)에서는 지정한 지점에 힘과 충격량을 가하고 실행 중에 질량과 표면 재질을 바꿀 수 있습니다. 힌지 모터와 로프, 겹침 검사, 캐릭터 이동용 충돌 평면, 강체 쌍별 충돌 제외, 센서 전용 읽기도 지원합니다. 사용하기 전에 [같은 버전의 플러그인을 빌드](CONTRIBUTING.md#build-a-local-plug-in)하세요. 아래 릴리스 링크와 에디터 검증 결과는 0.1.0 기준입니다.
+[0.2.1 API](docs/ARCHITECTURE.md#runtime-controls-and-queries-in-020)에서는 원하는 지점에 힘이나 충격량을 가하고, 실행 중에 질량과 표면 특성을 바꿀 수 있습니다. 힌지 모터와 로프, 겹침 검사, 캐릭터 이동을 위한 충돌 평면 계산도 지원합니다. 특정 강체 쌍의 충돌을 끄거나 센서 이벤트만 따로 읽을 수도 있습니다.
 
 ## 설치
 
-**Unity 6(6000.0) 이상**에서 macOS arm64·x86_64, Linux x86_64, Windows x64를 지원합니다. **6000.3.30f1**과 **7000.0.0b2(CoreCLR)** 에디터에서 패키지를 설치하고 EditMode 테스트를 통과했습니다.
+**Unity 6(6000.0) 이상**에서 macOS arm64·x86_64, Linux x86_64, Windows x64를 대상으로 합니다. 0.2.1은 **6000.3.30f1**과 **7000.0.0b2**의 참조 어셈블리로 컴파일하고 별도 .NET 프로세스에서 검증했습니다. 에디터 및 플레이어 검증은 [릴리스 체크리스트](docs/OPENUPM_RELEASE.md)를 따릅니다.
 
-**네이티브 라이브러리까지 한 번에 설치하려면** [GitHub Releases](https://github.com/kwan3854/Unity-Box3D/releases)에 올라오는 `com.kwanjoong.box3d-0.1.0.tgz`를 받으세요. Package Manager에서 **Install package from tarball**을 선택합니다. 첫 릴리스 전에는 [플러그인을 직접 빌드](CONTRIBUTING.md#build-a-local-plug-in)한 다음 **Install package from disk**로 로컬의 `Packages/com.kwanjoong.box3d/package.json`을 엽니다.
+**데스크톱 설치** · 0.2.1 배포 파일이 올라오기 전까지는 0.2.1 소스에서 [네이티브 플러그인을 빌드](CONTRIBUTING.md#build-a-local-plug-in)하세요. 패키지 관리자에서 **Install package from disk**를 선택하고 `Packages/com.kwanjoong.box3d/package.json`을 여세요. [GitHub Releases](https://github.com/kwan3854/Unity-Box3D/releases)에 `com.kwanjoong.box3d-0.2.1.tgz`가 올라오면 **Install package from tarball**로 설치할 수 있습니다. 0.1.0 플러그인으로는 새 기능을 사용할 수 없습니다.
 
-**OpenUPM** · [레지스트리에 패키지가 등록되면](https://openupm.com/packages/com.kwanjoong.box3d/) Unity 프로젝트 루트에서 실행하세요.
+**OpenUPM** · [레지스트리에 0.2.1이 등록되면](https://openupm.com/packages/com.kwanjoong.box3d/) Unity 프로젝트 루트에서 실행하세요.
 
 ```sh
-openupm add com.kwanjoong.box3d
+openupm add com.kwanjoong.box3d@0.2.1
 ```
 
 **UPM Git URL** · 같은 버전의 네이티브 플러그인을 따로 관리하는 프로젝트라면 **Install package from git URL**에서 릴리스 태그를 지정할 수 있습니다.
 
 ```text
-https://github.com/kwan3854/Unity-Box3D.git?path=/Packages/com.kwanjoong.box3d#v0.1.0
+https://github.com/kwan3854/Unity-Box3D.git?path=/Packages/com.kwanjoong.box3d#v0.2.1
 ```
 
 Git에는 빌드한 라이브러리가 들어 있지 않아 URL만 추가하면 솔버를 불러올 수 없습니다. OpenUPM에서 릴리스와 같은 바이너리를 배포하는 방법은 [릴리스 가이드](docs/OPENUPM_RELEASE.md)를 참고하세요.
@@ -118,7 +118,11 @@ public sealed class DropBox : MonoBehaviour
 
 인스펙터로 구성할 때는 부모 오브젝트에 `Box3DWorldRunner`를, 자식에 `Box3DBodyAuthoring`을 붙이세요. 러너가 월드를 직접 진행하므로 같은 월드에서 스크립트로 스텝을 한 번 더 돌릴 필요가 없습니다.
 
+패키지 관리자에서 **Samples → Physics Sandbox → Import**를 선택하면 [예제](Packages/com.kwanjoong.box3d/Samples~/PhysicsSandbox/README.md)를 열 수 있습니다. 모든 모양을 추가한 후에 질량을 재정의하세요. `CollideMover`가 반환한 평면만 사용하고, 256개에 도달하면 일부가 누락될 수 있습니다.
+
 ## 벤치마크
+
+아래 수치는 [커밋 `b45377b`](https://github.com/kwan3854/Unity-Box3D/commit/b45377b6f1cc86120439b2714eeca3050d522aeb)에서 측정한 기준값입니다.
 
 Apple M4 Max에서 [네이티브 벤치마크](native/tests/bench.cpp)로 `b3u_world_step` 한 번에 걸린 시간을 쟀습니다. 접촉을 수집하는 시간은 포함했고, C# 호출과 강체 상태 복사, 렌더링 시간은 뺐습니다. 막대는 중앙값입니다. 짧을수록 빠릅니다.
 

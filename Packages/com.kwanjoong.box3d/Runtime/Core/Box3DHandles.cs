@@ -5,7 +5,7 @@ namespace Box3D
 {
     /// <summary>
     /// Generational body handle, the size of a <c>ulong</c>. A destroyed body's handle is never reissued, so keeping a
-    /// stale one is safe: every call rejects it with <see cref="Box3DError.StaleHandle"/>.
+    /// stale one is safe. Reads fail and a stale query exclusion matches nothing.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public readonly struct Box3DBodyHandle : IEquatable<Box3DBodyHandle>
@@ -42,6 +42,8 @@ namespace Box3D
 
         /// <summary>False only for <c>default</c>. Ask <see cref="Box3DWorld.IsAlive(Box3DJointHandle)"/> whether the joint still holds.</summary>
         public bool IsValid => Value != 0;
+
+        internal int Slot => (ushort)Value;
 
         public bool Equals(Box3DJointHandle other) => Value == other.Value;
         public override bool Equals(object obj) => obj is Box3DJointHandle other && Equals(other);

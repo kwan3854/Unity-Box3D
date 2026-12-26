@@ -1,6 +1,6 @@
 # Physics Sandbox
 
-Open `PhysicsSandbox.unity` and press Play. The scene repeats every 30 seconds.
+Open `PhysicsSandbox.unity` and press Play. The scene repeats every 1,500 fixed steps (30 seconds at 50 Hz).
 
 | What you see | What it shows |
 | --- | --- |
@@ -21,5 +21,5 @@ Open `PhysicsSandbox.unity` and press Play. The scene repeats every 30 seconds.
 ## Requirements
 
 - The built-in render pipeline or URP.
-- Unity's Audio module, which new projects include. If you removed it, enable *Audio* under Package Manager > Built-in.
-- Either input backend: the Input System package or the legacy Input Manager.
+- Enable Audio and Physics under Package Manager > Built-in. The sample uses Unity primitives for rendering. Keep the imported `link.xml` in Assets so stripped players retain the cube and sphere colliders.
+- The legacy Input Manager works without installing another package. The optional `InputSystem` assembly registers mouse input when `com.unity.inputsystem` 1.0 or newer is installed and enabled. With both backends enabled, the adapter takes precedence.

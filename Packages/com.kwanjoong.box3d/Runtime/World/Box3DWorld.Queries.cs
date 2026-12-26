@@ -6,7 +6,7 @@ namespace Box3D
 {
     public sealed partial class Box3DWorld
     {
-        // Directions need not be normalised. Distances must be finite. Hits report distance as a fraction of maxDistance.
+        // Directions need not be normalised. Distances must be positive and finite. Equal fractions have unspecified order. Hits report distance as a fraction of maxDistance.
         // A shape is hit when its layer bits share a bit with the mask, sensors included.
 
         /// <summary>Finds the nearest hit along a ray.</summary>
@@ -15,6 +15,11 @@ namespace Box3D
         public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out B3uHit hit,
             ulong mask = ulong.MaxValue)
         {
+            hit = default;
+            if (!(maxDistance > 0 && maxDistance <= float.MaxValue))
+            {
+                return false;
+            }
             bool any = Native.b3u_world_raycast(_id, origin, direction.normalized * maxDistance, mask, out hit) != 0;
             GC.KeepAlive(this);
             return any;
@@ -26,6 +31,10 @@ namespace Box3D
         public unsafe int RaycastAll(Vector3 origin, Vector3 direction, float maxDistance, Span<B3uHit> hits,
             ulong mask = ulong.MaxValue)
         {
+            if (!(maxDistance > 0 && maxDistance <= float.MaxValue))
+            {
+                return 0;
+            }
             fixed (B3uHit* results = hits)
             {
                 int count = Native.b3u_world_raycast_all(_id, origin, direction.normalized * maxDistance, mask,
@@ -46,6 +55,10 @@ namespace Box3D
         public unsafe int SweepAll(Vector3 pointA, Vector3 pointB, float radius, Vector3 direction, float maxDistance,
             Span<B3uHit> hits, ulong mask = ulong.MaxValue)
         {
+            if (!(maxDistance > 0 && maxDistance <= float.MaxValue))
+            {
+                return 0;
+            }
             fixed (B3uHit* results = hits)
             {
                 int count = Native.b3u_world_sweep_all(_id, pointA, pointB, radius,
@@ -116,13 +129,15 @@ namespace Box3D
             return fraction >= 0f ? fraction : WorldError(Box3DError.InvalidArgument);
         }
 
-        /// <summary>Writes non-sensor contact planes. Pass just the returned prefix to SolvePlanes.</summary>
+        /// <summary>Writes up to 256 non-sensor planes in tree order. A full buffer or 256 results may mean
+        /// truncation. Pass just the returned prefix to SolvePlanes.</summary>
         public unsafe int CollideMover(in B3uMover mover, Span<B3uMoverPlane> planes, ulong mask = ulong.MaxValue,
             Box3DBodyHandle ignoreBody = default)
         {
             fixed (B3uMoverPlane* p = planes)
             {
-                int count = Native.b3u_world_collide_mover(_id, mover, mask, ignoreBody.Value, p, planes.Length);
+                int count = Native.b3u_world_collide_mover(_id, mover, mask, ignoreBody.Value, p,
+                    Math.Min(planes.Length, Native.MaxMoverPlanes));
                 GC.KeepAlive(this);
                 return count;
             }
@@ -131,20 +146,35 @@ namespace Box3D
         /// <summary>Resolves a displacement and updates Push on at most <see cref="Native.MaxMoverPlanes"/> planes.</summary>
         public static unsafe Box3DResult<B3uPlaneResult> SolvePlanes(Vector3 targetDelta, Span<B3uMoverPlane> planes)
         {
-            fixed (B3uMoverPlane* p = planes)
+            try
             {
-                return Native.b3u_solve_planes(targetDelta, p, planes.Length, out B3uPlaneResult result) != 0
-                    ? result : Box3DError.InvalidArgument;
+                fixed (B3uMoverPlane* p = planes)
+                {
+                    return Native.b3u_solve_planes(targetDelta, p, planes.Length, out B3uPlaneResult result) != 0
+                        ? result : Box3DError.InvalidArgument;
+                }
+            }
+            catch (Exception e) when (IsLoadFailure(e))
+            {
+                return LoadError(e);
             }
         }
 
-        /// <summary>Removes inward components against solved planes with positive push and ClipVelocity enabled.</summary>
+        /// <summary>Clips once in input order against pushed planes with ClipVelocity enabled.
+        /// A later projection can restore inward speed against an earlier plane.</summary>
         public static unsafe Box3DResult<Vector3> ClipVector(Vector3 vector, ReadOnlySpan<B3uMoverPlane> planes)
         {
-            fixed (B3uMoverPlane* p = planes)
+            try
             {
-                return Native.b3u_clip_vector(vector, p, planes.Length, out Vector3 result) != 0
-                    ? result : Box3DError.InvalidArgument;
+                fixed (B3uMoverPlane* p = planes)
+                {
+                    return Native.b3u_clip_vector(vector, p, planes.Length, out Vector3 result) != 0
+                        ? result : Box3DError.InvalidArgument;
+                }
+            }
+            catch (Exception e) when (IsLoadFailure(e))
+            {
+                return LoadError(e);
             }
         }
     }
